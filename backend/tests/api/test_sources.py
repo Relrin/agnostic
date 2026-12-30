@@ -23,7 +23,7 @@ from agnostic_sources.application.tasks import SourceJobs
 from agnostic_sources.infrastructure import local_folders
 from tests.api.test_instances_gateway import connect
 from tests.support.fake_agentos import FakeAgentOS
-from tests.support.fake_git_provider import TOKEN, FakeGitea
+from tests.support.fake_git_provider import TOKEN, FakeGitea, FakePull
 from tests.support.git_repo import Upstream, git_available
 from tests.support.stack import Stack, running_stack
 
@@ -145,6 +145,19 @@ class World:
         response = await self.owner.get(f"{self.source}/changes")
         assert response.status_code == 200, response.text
         return response.json()
+
+    async def opened_pull(self, number: int) -> FakePull:
+        """Wait for the commit job to record pull request ``number``, then return the fake host's copy.
+
+        The job opens the pull request on the host before it saves its own record, so the host's copy alone doesn't
+        mean the control plane knows about it yet.
+        """
+
+        async def recorded() -> dict[str, Any] | None:
+            return next((pull for pull in (await self.changes())["pull_requests"] if pull["number"] == number), None)
+
+        _ = await eventually(recorded, f"pull request #{number} to be recorded")
+        return self.gitea.pulls[number]
 
     async def incoming_for(self, component_id: str, *, commit: str | None = None) -> dict[str, Any] | None:
         for change in (await self.changes())["incoming"]:
@@ -339,7 +352,7 @@ async def test_a_publish_opens_a_pull_request_whose_merge_moves_the_binding(stac
     assert check["hold"]["write_back"] == "Opens a pull request studio/support-triage-v2 into main"
     assert (await here.publish("support-triage", 2)).status_code == 200
 
-    pull = await eventually(lambda: asyncio.sleep(0, here.gitea.pulls.get(1)), "the pull request")
+    pull = await here.opened_pull(1)
     assert pull.head == "studio/support-triage-v2"
     assert pull.title == "support-triage: one new instruction"
     written = here.upstream.read("agents/support_triage.py", "studio/support-triage-v2")
@@ -384,7 +397,7 @@ async def test_publishing_waits_for_the_pull_request_when_the_policy_says_so(sta
     assert preview["sentence"] == "Branch studio/support-triage-v1 · PR into main · 1 review from Platform required"
     committed = await here.owner.post(f"{here.source}/commit", json={"change_ids": [change["id"]]})
     assert committed.status_code == 202, committed.text
-    _ = await eventually(lambda: asyncio.sleep(0, here.gitea.pulls.get(1)), "the pull request")
+    _ = await here.opened_pull(1)
 
     check = (await here.owner.get(f"{COMPONENTS}/support-triage/publish-check", params={"version": 1})).json()
     assert check["hold"]["reason"] == "Waiting for PR #1 to merge · 1 review from Platform required"
@@ -691,7 +704,7 @@ async def test_a_version_in_an_open_pull_request_is_not_offered_again(stack: Sta
     await here.save_draft("support-triage", 1, lambda config: config.update(description="Sorts tickets."))
     change = await outgoing_for(here, "support-triage")
     assert (await here.owner.post(f"{here.source}/commit", json={"change_ids": [change["id"]]})).status_code == 202
-    _ = await eventually(lambda: asyncio.sleep(0, here.gitea.pulls.get(1)), "the pull request")
+    _ = await here.opened_pull(1)
 
     outgoing = (await here.owner.post(f"{here.source}/outgoing/refresh")).json()
     assert [item for item in outgoing if item["component_id"] == "support-triage"] == []
@@ -847,11 +860,11 @@ async def test_a_closed_pull_request_gives_back_only_its_own_changes(stack: Stac
     await here.save_draft("support-triage", 1, lambda config: config.update(description="Sorts tickets."))
     first = await outgoing_for(here, "support-triage")
     assert (await here.owner.post(f"{here.source}/commit", json={"change_ids": [first["id"]]})).status_code == 202
-    _ = await eventually(lambda: asyncio.sleep(0, here.gitea.pulls.get(1)), "the first pull request")
+    _ = await here.opened_pull(1)
     await here.save_draft("support-triage", 1, lambda config: config.update(description="Sorts every ticket."))
     second = await outgoing_for(here, "support-triage")
     assert (await here.owner.post(f"{here.source}/commit", json={"change_ids": [second["id"]]})).status_code == 202
-    _ = await eventually(lambda: asyncio.sleep(0, here.gitea.pulls.get(2)), "the second pull request")
+    _ = await here.opened_pull(2)
 
     here.gitea.close(1)
     assert (await here.webhook(here.gitea.pull_merged(1))).status_code == 202
@@ -881,7 +894,7 @@ async def test_a_pull_request_that_failed_to_open_is_retried_on_the_branch_it_pu
     assert again["id"] != change["id"]
     retried = await here.owner.post(f"{here.source}/commit", json={"change_ids": [again["id"]]})
     assert retried.status_code == 202, retried.text
-    pull = await eventually(lambda: asyncio.sleep(0, here.gitea.pulls.get(1)), "the pull request")
+    pull = await here.opened_pull(1)
     assert pull.head == "studio/support-triage-v1"
     assert [(item["branch"], item["status"]) for item in (await here.changes())["pull_requests"]] == [
         ("studio/support-triage-v1", "open")
@@ -913,7 +926,7 @@ async def test_a_retry_moves_to_a_new_branch_once_someone_else_pushed_to_the_old
     assert preview["branch"] == "studio/support-triage-v1-2", "the branch someone else pushed to is left alone"
     retried = await here.owner.post(f"{here.source}/commit", json={"change_ids": [change["id"]]})
     assert retried.status_code == 202, retried.text
-    pull = await eventually(lambda: asyncio.sleep(0, here.gitea.pulls.get(1)), "the pull request")
+    pull = await here.opened_pull(1)
     assert pull.head == "studio/support-triage-v1-2"
 
 
@@ -936,7 +949,7 @@ async def test_a_config_edit_of_a_code_backed_draft_writes_the_new_value(stack: 
     assert (change["additions"], change["deletions"]) == (1, 1)
     committed = await here.owner.post(f"{here.source}/commit", json={"change_ids": [change["id"]]})
     assert committed.status_code == 202, committed.text
-    _ = await eventually(lambda: asyncio.sleep(0, here.gitea.pulls.get(1)), "the pull request")
+    _ = await here.opened_pull(1)
     written = here.upstream.read("agents/support_triage.py", "studio/support-triage-v1")
     assert 'description="Sorts tickets."' in written
     assert "# Platform owns this agent; keep the instructions short." in written
