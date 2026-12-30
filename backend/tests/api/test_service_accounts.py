@@ -41,10 +41,12 @@ async def stack(sqlite_database: str, monkeypatch: pytest.MonkeyPatch) -> AsyncI
 
 @pytest.fixture
 def published(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, dict[str, Any]]]:
+    """The service-accounts module's domain events (others, such as connecting an instance, are left out)."""
     events: list[tuple[str, dict[str, Any]]] = []
 
     async def publish(self: DomainEvents, event: str, payload: Mapping[str, Any]) -> None:
-        events.append((event, dict(payload)))
+        if event.startswith("service_accounts."):
+            events.append((event, dict(payload)))
 
     monkeypatch.setattr(DomainEvents, "publish", publish)
     return events
