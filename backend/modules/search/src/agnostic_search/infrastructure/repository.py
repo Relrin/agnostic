@@ -45,6 +45,12 @@ class SqlSearchIndex:
         self._session = session
 
     async def replace(self, provider: str, documents: Sequence[SearchDocument]) -> None:
+        if self._session.get_bind().dialect.name == "postgresql":
+            # Two rebuilds of one provider (the schedule and a change event) would otherwise both delete, then both
+            # insert the same ids. The lock is held until commit, so the second one sees the first one's rows.
+            _ = await self._session.execute(
+                text("SELECT pg_advisory_xact_lock(hashtext(:key))"), {"key": f"agnostic.search:{provider}"}
+            )
         _ = await self._session.execute(delete(SearchDocumentRow).where(SearchDocumentRow.provider == provider))
         now = utcnow()
         rows: dict[str, dict[str, Any]] = {}

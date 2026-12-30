@@ -50,6 +50,7 @@ from agnostic_instances.infrastructure.runtime import HttpRuntimeClient, Rs256Si
 from agnostic_instances.settings import InstancesSettings
 from agnostic_kernel.auth import Authorizer
 from agnostic_kernel.crypto import SecretBox
+from agnostic_kernel.domain_events import DomainEvents
 from agnostic_kernel.ephemeral import EphemeralStore
 from agnostic_kernel.security_headers import ConnectSources
 from agnostic_kernel.settings import Settings
@@ -115,6 +116,7 @@ class InstancesProvider(Provider):
         policy: TokenPolicy,
         kernel: Settings,
         connect_sources: ConnectSources,
+        events: DomainEvents,
     ) -> InstanceContext:
         return InstanceContext(
             instances=instances,
@@ -131,4 +133,5 @@ class InstancesProvider(Provider):
             issuer=policy.issuer,
             allow_http_direct=kernel.env != "production",
             connect_sources=connect_sources,
+            events=events,
         )

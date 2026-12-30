@@ -50,6 +50,7 @@ from agnostic_instances.domain.instances import (
 from agnostic_kernel.auth import Authorizer, Principal
 from agnostic_kernel.crypto import SecretBox
 from agnostic_kernel.db import utcnow
+from agnostic_kernel.domain_events import DomainEvents
 from agnostic_kernel.ephemeral import EphemeralStore, bump_access_generation
 from agnostic_kernel.errors import AppError, ConflictError, NotFoundError, ValidationFailedError
 from agnostic_kernel.ids import new_id
@@ -62,6 +63,9 @@ READ = "os:read"
 WRITE = "os:write"
 DELETE = "os:delete"
 ROTATE = "os:keys:rotate"
+
+CHANGED_EVENT = "instances.changed"
+"""Published after an instance or its ``/config`` snapshot changed; payload ``{"instance_id": …}``."""
 
 
 class DiscoveryFailedError(AppError):
@@ -88,6 +92,8 @@ class InstanceContext:
     connect_sources: ConnectSources | None = None
     """Told when a runtime enters or leaves direct mode (the web app's content security policy names it)."""
     """Development installs may switch plain-http runtimes to direct mode."""
+    events: DomainEvents | None = None
+    """Told (after commit) when an instance or its ``/config`` snapshot changed, e.g. so search re-indexes it."""
 
 
 class _UseCase:
@@ -132,6 +138,11 @@ class _UseCase:
         )
         await self.c.keys.add(key, self.c.box.seal(generated.private_pem.encode()))
         return key
+
+    async def _changed(self, instance_id: str) -> None:
+        """Announce a committed change to the instance (its row or ``/config`` snapshot)."""
+        if self.c.events is not None:
+            await self.c.events.publish(CHANGED_EVENT, {"instance_id": instance_id})
 
     async def _audit(self, principal: Principal, action: str, instance: Instance, **fields: str) -> None:
         _ = await self.c.audit.record(
@@ -254,6 +265,7 @@ class ConnectInstance(_UseCase):
         await self.c.snapshots.save(instance.id, "info", _discovery_dict(discovery), now)
         await self._audit(principal, "instances.create", instance, endpoint=endpoint)
         await self.c.instances.commit()
+        await self._changed(instance.id)
         return instance, diagnosis
 
 
@@ -338,6 +350,7 @@ class TestConnection(Rediscover):
             )
         )
         await self.c.instances.commit()
+        await self._changed(instance.id)
         return TestReport(instance, diagnosis, capabilities)
 
 
@@ -489,6 +502,7 @@ class UpdateInstance(_UseCase):
         )
         await self.c.instances.commit()
         await bump_access_generation(self.c.store)
+        await self._changed(instance.id)
         return saved
 
 
@@ -503,6 +517,7 @@ class DeleteInstance(_UseCase):
         await self.c.instances.commit()
         self.c.cache.forget(instance.id)
         await bump_access_generation(self.c.store)
+        await self._changed(instance.id)
 
 
 class ListInstances(_UseCase):
@@ -657,6 +672,7 @@ class GetConfig(_UseCase):
             sealed = await self.c.instances.security_key(instance.id)
             _ = await refresh_snapshots(self.c, instance, sealed, None, None)
             await self.c.instances.commit()
+            await self._changed(instance.id)
         latest = await self.c.snapshots.latest(instance.id, "config")
         if latest is None:
             return ConfigView(instance, None, None)

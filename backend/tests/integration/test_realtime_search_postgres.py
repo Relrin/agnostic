@@ -39,6 +39,9 @@ async def test_redis_event_bus(redis_url: str) -> None:
 async def test_search_and_events_on_postgres(
     fresh_postgres: str, redis_url: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    # The embedded worker defers the cron's latest slot on start; that reindex can land before the instance is
+    # connected and leave it out of the index. With the schedule off, the first search builds the index on demand.
+    monkeypatch.setenv("AGNOSTIC_SEARCH__REINDEX_CRON", "")
     monkeypatch.setenv("AGNOSTIC_APPROVALS__POLL_SECONDS", "0")
     monkeypatch.setenv("AGNOSTIC_NOTIFICATIONS__MAX_STREAM_SECONDS", "0.5")
     monkeypatch.setenv("AGNOSTIC_NOTIFICATIONS__HEARTBEAT_SECONDS", "0.1")

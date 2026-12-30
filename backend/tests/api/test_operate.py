@@ -12,6 +12,7 @@ import pytest
 from agnostic_approvals.application.poller import ApprovalsCountPoller
 from agnostic_instances.facade import InstancesFacade
 from agnostic_kernel.events import EventBus, RealtimeEvent, instance_channel
+from agnostic_kernel.testing import wait_for
 from tests.api.test_instances_gateway import connect, invite_operator
 from tests.support.fake_agentos import FakeAgentOS
 from tests.support.stack import Stack, running_stack
@@ -346,3 +347,20 @@ async def test_search_finds_people_and_instances(stack: Stack) -> None:
     instances = (await owner.get("/api/v1/search", params={"q": "prod-age"})).json()["data"]
     assert any(hit["kind"] == "instance" and hit["url_path"] == "/i/prod-agentos/home" for hit in instances)
     assert (await owner.get("/api/v1/search", params={"q": "zzz-nothing"})).json()["data"] == []
+
+
+async def test_search_follows_instance_changes_without_waiting_for_the_schedule(stack: Stack) -> None:
+    owner = await stack.owner()
+
+    async def instance_hits() -> list[dict[str, Any]]:
+        found = (await owner.get("/api/v1/search", params={"q": "prod-age"})).json()["data"]
+        return [hit for hit in found if hit["kind"] == "instance"]
+
+    assert await instance_hits() == []  # builds the index, before any instance exists
+    instance = await connect(owner, stack.runtime("prod.agentos.test"))
+    hits = await wait_for(instance_hits, bool)
+    assert hits[0]["ref"] == instance["id"]
+
+    removed = await owner.delete("/api/v1/instances/prod-agentos", params={"confirm": "prod-agentos"})
+    assert removed.status_code == 204
+    assert await wait_for(instance_hits, lambda found: not found) == []

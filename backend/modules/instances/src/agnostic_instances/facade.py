@@ -14,6 +14,7 @@ from agnostic_instances.application.diagnostics import RuntimeAuth
 from agnostic_instances.application.ports import InstanceRepository, RuntimeClient, SnapshotRepository, Target
 from agnostic_instances.application.tls import ConnectionTls, ConnectionTlsFactory, connection_tls
 from agnostic_instances.application.tokens import MintedToken, TokenService
+from agnostic_instances.application.use_cases import CHANGED_EVENT as INSTANCE_CHANGED_EVENT
 from agnostic_instances.domain.instances import (
     AuthMode,
     CapabilityStatus,
@@ -26,6 +27,7 @@ from agnostic_instances.domain.instances import (
 from agnostic_kernel.crypto import SecretBox
 
 __all__ = [
+    "INSTANCE_CHANGED_EVENT",
     "AgentOSError",
     "AuthMode",
     "CapabilityStatus",
