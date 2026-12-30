@@ -26,13 +26,13 @@ from typing import Any, cast
 from urllib.parse import parse_qs
 
 import jwt
-import orjson
 from fastapi import FastAPI, Request, Response
 from fastapi.responses import JSONResponse, StreamingResponse
 
 from agnostic_cel import CelError
 from agnostic_cel import activation as cel_activation
 from agnostic_cel import evaluate as evaluate_cel
+from agnostic_kernel import jsoncodec
 
 ADMIN = "agent_os:admin"
 PAT_PREFIX = "agno_pat_"
@@ -343,7 +343,7 @@ class FakeAgentOS:
             async def events() -> AsyncIterator[bytes]:
                 for index, name in enumerate(("RunStarted", "RunContent", "RunCompleted")):
                     payload = {"event": name, "event_index": index, "content": message if index == 1 else None}
-                    yield b"event: " + name.encode() + b"\ndata: " + orjson.dumps(payload) + b"\n\n"
+                    yield b"event: " + name.encode() + b"\ndata: " + jsoncodec.dumps(payload) + b"\n\n"
                     await asyncio.sleep(0.05)
 
             return StreamingResponse(events(), media_type="text/event-stream")
@@ -406,7 +406,7 @@ class FakeAgentOS:
                 return JSONResponse({"detail": "Approval not found"}, status_code=404)
             if item["status"] != "pending":
                 return JSONResponse({"detail": f"Approval is already {item['status']}"}, status_code=409)
-            body = orjson.loads(await request.body())
+            body = jsoncodec.loads(await request.body())
             item.update(
                 status=body["status"], resolved_by=body.get("resolved_by"), resolution_data=body.get("resolution_data")
             )
@@ -489,7 +489,7 @@ class FakeAgentOS:
             guarded = await self._guard(request, "evals:write")
             if isinstance(guarded, Response):
                 return guarded
-            body = orjson.loads(await request.body())
+            body = jsoncodec.loads(await request.body())
             self.eval_requests.append({"path": path, "body": body, "claims": guarded})
             result = self.eval_responder(body, path) if self.eval_responder else None
             if isinstance(result, tuple):
@@ -596,7 +596,7 @@ class FakeAgentOS:
             guarded = await self._guard(request, "memories:write")
             if isinstance(guarded, Response):
                 return guarded
-            body = orjson.loads(await request.body())
+            body = jsoncodec.loads(await request.body())
             before = [m for m in self.memories if m["user_id"] == body["user_id"]]
             after = [{**m, "user_id": body["user_id"]} for m in self.optimized]
             if body.get("apply", True):
@@ -657,7 +657,7 @@ class FakeAgentOS:
             async def events() -> AsyncIterator[bytes]:
                 for index, (name, payload) in enumerate(workflow_events(workflow_id, steps)):
                     body = {"event": name, "event_index": index, "workflow_id": workflow_id, **payload}
-                    yield b"event: " + name.encode() + b"\ndata: " + orjson.dumps(body) + b"\n\n"
+                    yield b"event: " + name.encode() + b"\ndata: " + jsoncodec.dumps(body) + b"\n\n"
                     await asyncio.sleep(0.01)
 
             return StreamingResponse(events(), media_type="text/event-stream")
@@ -671,7 +671,7 @@ class FakeAgentOS:
                 return JSONResponse({"detail": "Not Found"}, status_code=404)
             if not self.bridge_cel_installed:
                 return JSONResponse({"detail": "cel-python isn't installed; install agno[cel]"}, status_code=503)
-            body = cast("dict[str, Any]", orjson.loads(await request.body()))
+            body = cast("dict[str, Any]", jsoncodec.loads(await request.body()))
             self.cel_requests.append(body)
             context = body["context"]
             choices = body.get("step_choices") if context == "router" else None
@@ -809,7 +809,7 @@ class FakeAgentOS:
 
         @app.post("/schedules")
         async def create_schedule(request: Request) -> Response:
-            body = orjson.loads(await request.body())
+            body = jsoncodec.loads(await request.body())
             guarded = await schedule_write(request, body)
             if isinstance(guarded, Response):
                 return guarded
@@ -835,7 +835,7 @@ class FakeAgentOS:
 
         @app.patch("/schedules/{schedule_id}")
         async def patch_schedule(schedule_id: str, request: Request) -> Response:
-            body = orjson.loads(await request.body())
+            body = jsoncodec.loads(await request.body())
             item = schedule_or_404(schedule_id)
             if item is None:
                 return JSONResponse({"detail": "Schedule not found"}, status_code=404)
@@ -1022,7 +1022,7 @@ class FakeAgentOS:
             guarded = await self._guard(request, "service_accounts:write")
             if isinstance(guarded, Response):
                 return guarded
-            body: dict[str, Any] = orjson.loads(await request.body())
+            body: dict[str, Any] = jsoncodec.loads(await request.body())
             name = str(body.get("name", ""))
             if not _SA_NAME.fullmatch(name):
                 return JSONResponse(
@@ -1222,7 +1222,7 @@ class FakeAgentOS:
             guarded = await self._guard(request, "components:write")
             if isinstance(guarded, Response):
                 return guarded
-            body = orjson.loads(await request.body())
+            body = jsoncodec.loads(await request.body())
             component_id = body.get("component_id") or re.sub(r"[^a-z0-9]+", "-", body["name"].lower()).strip("-")
             if component_id in self.components:
                 return JSONResponse({"detail": f"Component {component_id} already exists"}, status_code=409)
@@ -1262,7 +1262,7 @@ class FakeAgentOS:
                 return guarded
             if component_id not in self.components:
                 return not_found("Component")
-            body = orjson.loads(await request.body())
+            body = jsoncodec.loads(await request.body())
             for key in ("name", "description", "metadata"):
                 if body.get(key) is not None:
                     self.components[component_id][key] = body[key]
@@ -1323,7 +1323,7 @@ class FakeAgentOS:
                 return guarded
             if component_id not in self.components:
                 return not_found("Component")
-            body = orjson.loads(await request.body())
+            body = jsoncodec.loads(await request.body())
             failed = guard_failed(component_id, body.get("guard"), "latest_version")
             if failed is not None:
                 return failed
@@ -1368,7 +1368,7 @@ class FakeAgentOS:
                 return not_found("Config")
             if stored["stage"] == "published":
                 return JSONResponse({"detail": "Published configs are immutable"}, status_code=400)
-            body = orjson.loads(await request.body())
+            body = jsoncodec.loads(await request.body())
             failed = guard_failed(component_id, body.get("guard"), "latest_version")
             if failed is not None:
                 return failed
@@ -1406,7 +1406,7 @@ class FakeAgentOS:
             if stored["stage"] != "published":
                 return JSONResponse({"detail": "Only published versions can be current"}, status_code=400)
             raw = await request.body()
-            failed = guard_failed(component_id, (orjson.loads(raw) if raw else {}).get("guard"), "current_version")
+            failed = guard_failed(component_id, (jsoncodec.loads(raw) if raw else {}).get("guard"), "current_version")
             if failed is not None:
                 return failed
             make_current(component_id, version)
@@ -1433,7 +1433,7 @@ class FakeAgentOS:
                 return guarded
             if not self.bridge_studio:
                 return not_found("Route")
-            body = orjson.loads(await request.body())
+            body = jsoncodec.loads(await request.body())
             self.bridge_validations.append(body)
             known = {(item["type"], item["name"]) for item in self.registry_items}
             errors = [
@@ -1450,7 +1450,7 @@ class FakeAgentOS:
                 return guarded
             if not self.bridge_studio:
                 return not_found("Route")
-            return JSONResponse({"config": orjson.loads(await request.body())["config"]})
+            return JSONResponse({"config": jsoncodec.loads(await request.body())["config"]})
 
         @app.get("/agnostic/v1/introspect/components")
         async def bridge_introspect(request: Request) -> Response:

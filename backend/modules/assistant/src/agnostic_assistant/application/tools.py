@@ -9,7 +9,6 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
-import orjson
 from dishka import AsyncContainer
 from pydantic import ValidationError
 
@@ -17,6 +16,7 @@ from agnostic_assistant.application.ports import BoundTool
 from agnostic_assistant.domain.model import SourceRef, ToolCallRecord, ToolStatus, merge_sources
 from agnostic_assistant.domain.prompts import Unavailable, quote
 from agnostic_instances.facade import Instance
+from agnostic_kernel import jsoncodec
 from agnostic_kernel.auth import Authorizer, Principal
 from agnostic_kernel.errors import AppError, ScopeMissingError
 from agnostic_kernel.logging import get_logger
@@ -169,7 +169,7 @@ class ToolBox:
             log.warning("assistant.tool_failed", tool=spec.name, error=str(exc))
             status, detail, payload = "error", "failed", {"error": "The tool failed."}
         ledger.outcomes[spec.name].append((status, clip(detail, 300)))
-        text = orjson.dumps(payload, default=str).decode()
+        text = jsoncodec.dumps(payload, default=str).decode()
         if len(text) > limits.max_result_chars:
             text = f"{text[: limits.max_result_chars]}… (cut: the result was {len(text):,} characters)"
         log.debug("assistant.tool", tool=spec.name, status=status, ms=round((time.monotonic() - started) * 1000))

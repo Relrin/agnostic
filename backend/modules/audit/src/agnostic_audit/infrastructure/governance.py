@@ -6,7 +6,6 @@ from collections.abc import Mapping
 from datetime import datetime
 from typing import Any, cast
 
-import orjson
 from sqlalchemy import RowMapping, delete, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -22,6 +21,7 @@ from agnostic_audit.infrastructure.tables import (
     SinkCursorRow,
     SinkRow,
 )
+from agnostic_kernel import jsoncodec
 from agnostic_kernel.crypto import SecretBox
 from agnostic_kernel.db import aware, aware_or_none
 
@@ -260,7 +260,7 @@ class SqlSinkRepository:
         self._box = box
 
     def _sink(self, row: SinkRow) -> Sink:
-        config: dict[str, Any] = orjson.loads(self._box.open(row.config_enc))
+        config: dict[str, Any] = jsoncodec.loads(self._box.open(row.config_enc))
         return Sink(
             id=row.id,
             name=row.name,
@@ -294,7 +294,7 @@ class SqlSinkRepository:
         row.name = sink.name
         row.kind = sink.kind
         row.format = sink.format
-        row.config_enc = self._box.seal(orjson.dumps(dict(sink.config)))
+        row.config_enc = self._box.seal(jsoncodec.dumps(dict(sink.config)))
         row.enabled = sink.enabled
         row.status = sink.status
         row.failure_count = sink.failure_count

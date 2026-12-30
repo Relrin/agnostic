@@ -7,8 +7,6 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
-import orjson
-
 from agnostic_audit.facade import AuditEntry, AuditLog, actor_of
 from agnostic_identity.application.policy import AuthPolicies
 from agnostic_identity.application.ports import (
@@ -34,6 +32,7 @@ from agnostic_identity.domain.users import (
     clean_display_name,
     normalize_email,
 )
+from agnostic_kernel import jsoncodec
 from agnostic_kernel.auth import Principal
 from agnostic_kernel.crypto import hash_token, new_token
 from agnostic_kernel.ephemeral import EphemeralStore
@@ -99,7 +98,7 @@ def validate_preferences(values: Mapping[str, Any]) -> dict[str, Any]:
     for key in values:
         if not _PREFERENCE_KEY.fullmatch(key):
             raise ValidationFailedError(f"{key!r} is not a valid preference name.")
-    if len(orjson.dumps(dict(values))) > MAX_PREFERENCE_BYTES:
+    if len(jsoncodec.dumps(dict(values))) > MAX_PREFERENCE_BYTES:
         raise ValidationFailedError("Preferences are limited to 4 KB.")
     return dict(values)
 

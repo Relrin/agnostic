@@ -19,7 +19,6 @@ dependencies = [
   "opentelemetry-instrumentation-redis==0.66b2",
   "opentelemetry-instrumentation-sqlalchemy==0.66b2",
   "opentelemetry-sdk==1.45.2",
-  "orjson==3.13.0",
   "procrastinate==3.10.0",
   "prometheus-client==0.26.0",
   "psycopg[binary]==3.3.6",

@@ -26,7 +26,6 @@ from typing import Any, cast
 from urllib.parse import parse_qsl, urlencode
 
 import httpx
-import orjson
 
 from agnostic_access.facade import (
     ADMIN_SCOPE,
@@ -51,7 +50,7 @@ from agnostic_gateway.domain.policies import (
     scopes_for_token,
 )
 from agnostic_instances.facade import AuthMode, Instance, InstancesFacade, InstanceStatus, SubClaimMode
-from agnostic_kernel import metrics
+from agnostic_kernel import jsoncodec, metrics
 from agnostic_kernel.auth import Principal
 from agnostic_kernel.context import current_client, current_request_id
 from agnostic_kernel.db import utcnow
@@ -412,10 +411,10 @@ class Gateway:
         await response.aclose()
         detail = body
         try:
-            parsed: Any = orjson.loads(body)
+            parsed: Any = jsoncodec.loads(body)
             if isinstance(parsed, dict) and "detail" in parsed:
                 detail = str(parsed["detail"])  # pyright: ignore[reportUnknownArgumentType]
-        except orjson.JSONDecodeError:
+        except jsoncodec.JSONDecodeError:
             pass
         if response.status_code == 503:  # noqa: PLR2004
             raise CapabilityDisabledError(
@@ -500,7 +499,7 @@ class Gateway:
                     "headers": headers,
                     "body": base64.b64encode(content).decode(),
                 }
-                await self._store.set(cache_key, orjson.dumps(entry), ttl=policy.cache_ttl_s)
+                await self._store.set(cache_key, jsoncodec.dumps(entry), ttl=policy.cache_ttl_s)
             return ProxyResponse(200, headers, _once(content), _noop)
         return ProxyResponse(response.status_code, headers, response.aiter_raw(), response.aclose)
 
@@ -595,12 +594,12 @@ def _strip_form(raw: bytes) -> bytes:
 
 def _strip_json(raw: bytes) -> bytes:
     try:
-        parsed: Any = orjson.loads(raw)
-    except orjson.JSONDecodeError:
+        parsed: Any = jsoncodec.loads(raw)
+    except jsoncodec.JSONDecodeError:
         return raw
     if isinstance(parsed, dict) and USER_ID_FIELD in parsed:
         fields = cast("dict[str, Any]", parsed)
-        return orjson.dumps({key: value for key, value in fields.items() if key != USER_ID_FIELD})
+        return jsoncodec.dumps({key: value for key, value in fields.items() if key != USER_ID_FIELD})
     return raw
 
 
@@ -619,7 +618,7 @@ async def _noop() -> None:
 
 
 def _cached_response(raw: bytes, instance: Instance) -> ProxyResponse:
-    entry = orjson.loads(raw)
+    entry = jsoncodec.loads(raw)
     headers = {str(k): str(v) for k, v in entry["headers"].items()}
     headers["X-Agnostic-Instance"] = instance.slug
     headers["X-Agnostic-Cache"] = "hit"

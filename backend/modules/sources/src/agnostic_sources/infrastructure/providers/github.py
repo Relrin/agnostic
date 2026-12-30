@@ -13,8 +13,8 @@ from urllib.parse import quote
 
 import httpx
 import jwt
-import orjson
 
+from agnostic_kernel import jsoncodec
 from agnostic_kernel.crypto import SecretBox
 from agnostic_kernel.ephemeral import EphemeralStore
 from agnostic_sources.application.ports import (
@@ -88,7 +88,7 @@ class GitHubAppTokens:
             raise ProviderError(f"GitHub couldn't be reached: {exc}") from exc
         if not response.is_success:
             raise ProviderError(f"GitHub doesn't know installation {installation_id} (HTTP {response.status_code}).")
-        account = cast("dict[str, Any]", orjson.loads(response.content).get("account") or {})
+        account = cast("dict[str, Any]", jsoncodec.loads(response.content).get("account") or {})
         return str(account.get("login") or "")
 
 

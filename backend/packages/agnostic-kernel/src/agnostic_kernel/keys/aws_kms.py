@@ -18,8 +18,8 @@ from pathlib import Path
 from typing import Any, cast
 
 import httpx
-import orjson
 
+from agnostic_kernel import jsoncodec
 from agnostic_kernel.aws_sigv4 import sign
 from agnostic_kernel.keys import WRAP_CONTEXT, KeyProviderError, env, send
 from agnostic_kernel.settings import AwsKmsSettings
@@ -104,7 +104,7 @@ class AwsKmsProvider:
 
     async def _call(self, target: str, body: Mapping[str, Any]) -> dict[str, Any]:
         credentials = await self._resolve_credentials()
-        content = orjson.dumps(body)
+        content = jsoncodec.dumps(body)
         url = httpx.URL(self._endpoint + "/")
         headers = sign(
             method="POST",
@@ -120,7 +120,7 @@ class AwsKmsProvider:
         )
         request = self._client.build_request("POST", url, content=content, headers=headers)
         response = await send(self._client, request, f"AWS KMS {target}")
-        return cast("dict[str, Any]", orjson.loads(response.content))
+        return cast("dict[str, Any]", jsoncodec.loads(response.content))
 
     async def wrap(self, key: bytes) -> str:
         data = await self._call(

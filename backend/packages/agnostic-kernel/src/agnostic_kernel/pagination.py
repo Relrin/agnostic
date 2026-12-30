@@ -6,10 +6,10 @@ import base64
 import binascii
 from typing import Annotated
 
-import orjson
 from fastapi import Query
 from pydantic import BaseModel, ConfigDict, JsonValue
 
+from agnostic_kernel import jsoncodec
 from agnostic_kernel.errors import ValidationFailedError
 
 DEFAULT_LIMIT = 50
@@ -43,13 +43,13 @@ def page_params(
 
 
 def encode_cursor(position: dict[str, JsonValue]) -> str:
-    return base64.urlsafe_b64encode(orjson.dumps(position, option=orjson.OPT_SORT_KEYS)).decode().rstrip("=")
+    return base64.urlsafe_b64encode(jsoncodec.dumps(position, sort_keys=True)).decode().rstrip("=")
 
 
 def decode_cursor(cursor: str) -> dict[str, JsonValue]:
     try:
         padded = cursor + "=" * (-len(cursor) % 4)
-        value: object = orjson.loads(base64.urlsafe_b64decode(padded))
+        value: object = jsoncodec.loads(base64.urlsafe_b64decode(padded))
     except (binascii.Error, ValueError) as exc:
         raise ValidationFailedError(detail="The cursor is malformed.") from exc
     if not isinstance(value, dict):

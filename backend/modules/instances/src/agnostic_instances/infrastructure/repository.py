@@ -7,7 +7,6 @@ from collections.abc import Sequence
 from datetime import datetime, timedelta
 from typing import Any, cast
 
-import orjson
 from sqlalchemy import delete, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -24,6 +23,7 @@ from agnostic_instances.domain.instances import (
     SubClaimMode,
 )
 from agnostic_instances.infrastructure.tables import CapabilityRow, InstanceRow, JwtKeyRow, SnapshotRow
+from agnostic_kernel import jsoncodec
 from agnostic_kernel.db import aware, aware_or_none
 from agnostic_kernel.errors import NotFoundError, VersionConflictError
 
@@ -212,7 +212,7 @@ class SqlSnapshotRepository:
         self._session = session
 
     async def save(self, instance_id: str, kind: str, payload: Any, fetched_at: datetime) -> None:  # noqa: ANN401
-        digest = hashlib.sha256(orjson.dumps(payload, option=orjson.OPT_SORT_KEYS)).hexdigest()
+        digest = hashlib.sha256(jsoncodec.dumps(payload, sort_keys=True)).hexdigest()
         latest = await self._session.scalar(
             select(SnapshotRow)
             .where(SnapshotRow.instance_id == instance_id, SnapshotRow.kind == kind)

@@ -10,7 +10,6 @@ from __future__ import annotations
 from collections.abc import Callable, Coroutine, Mapping
 from typing import Annotated, Any, cast
 
-import orjson
 from dishka import AsyncContainer
 from dishka.integrations.fastapi import DishkaRoute, FromDishka
 from fastapi import APIRouter, Query, Request, Response, status
@@ -30,6 +29,7 @@ from agnostic_directory.domain.scim import (
     schemas,
     service_provider_config,
 )
+from agnostic_kernel import jsoncodec
 from agnostic_kernel.auth import Principal
 from agnostic_kernel.errors import AppError
 from agnostic_kernel.logging import get_logger
@@ -43,7 +43,7 @@ class ScimResponse(JSONResponse):
     media_type = MEDIA_TYPE
 
     def render(self, content: Any) -> bytes:  # noqa: ANN401
-        return orjson.dumps(content)
+        return jsoncodec.dumps(content)
 
 
 def _as_scim_error(exc: Exception) -> ScimError:
@@ -104,8 +104,8 @@ async def _caller(request: Request, auth: ScimAuth) -> Principal:
 
 async def _body(request: Request) -> Mapping[str, object]:
     try:
-        body = orjson.loads(await request.body())
-    except orjson.JSONDecodeError as exc:
+        body = jsoncodec.loads(await request.body())
+    except jsoncodec.JSONDecodeError as exc:
         raise ScimError(400, "The body must be a JSON object.", "invalidSyntax") from exc
     if not isinstance(body, dict):
         raise ScimError(400, "The body must be a JSON object.", "invalidSyntax")

@@ -12,10 +12,10 @@ import sys
 from collections.abc import Callable, MutableMapping
 from typing import Any
 
-import orjson
 import structlog
 from structlog.typing import EventDict, Processor, WrappedLogger
 
+from agnostic_kernel import jsoncodec
 from agnostic_kernel.settings import LogSettings
 
 REDACTED = "***"
@@ -36,8 +36,8 @@ def _redact[M: MutableMapping[str, Any]](mapping: M) -> M:
     return mapping
 
 
-def _orjson_dumps(obj: object, default: Callable[[object], object] | None = None) -> str:
-    return orjson.dumps(obj, default=default).decode()
+def _json_dumps(obj: object, default: Callable[[object], object] | None = None) -> str:
+    return jsoncodec.dumps(obj, default=default).decode()
 
 
 def configure_logging(settings: LogSettings) -> None:
@@ -51,7 +51,7 @@ def configure_logging(settings: LogSettings) -> None:
     ]
     renderer: Processor
     if settings.format == "json":
-        renderer = structlog.processors.JSONRenderer(serializer=_orjson_dumps)
+        renderer = structlog.processors.JSONRenderer(serializer=_json_dumps)
         shared.append(structlog.processors.format_exc_info)
     else:
         renderer = structlog.dev.ConsoleRenderer()

@@ -6,17 +6,16 @@ import time
 from collections.abc import AsyncIterator, Mapping
 from typing import Any
 
-import orjson
-
 from agnostic_assistant.application.ports import Relay
 from agnostic_assistant.domain import events
 from agnostic_assistant.domain.model import Message
+from agnostic_kernel import jsoncodec
 
 HEARTBEAT = b": keepalive\n\n"
 
 
 def frame(event_id: str, event_type: str, data: Mapping[str, Any]) -> bytes:
-    body = orjson.dumps({"event": event_type, **data}, default=str).decode()
+    body = jsoncodec.dumps({"event": event_type, **data}, default=str).decode()
     return f"id: {event_id}\nevent: {event_type}\ndata: {body}\n\n".encode()
 
 

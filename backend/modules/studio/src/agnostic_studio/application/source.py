@@ -12,8 +12,6 @@ import hashlib
 from dataclasses import dataclass
 from typing import Any, cast
 
-import orjson
-
 from agnostic_codegen import (
     FOLDERS,
     Lookup,
@@ -26,6 +24,7 @@ from agnostic_codegen import (
     snake,
 )
 from agnostic_instances.facade import Instance
+from agnostic_kernel import jsoncodec
 from agnostic_kernel.auth import Principal
 from agnostic_kernel.db import utcnow
 from agnostic_kernel.errors import NotFoundError, ValidationFailedError
@@ -47,7 +46,7 @@ def fingerprint(convention: RegistryConvention) -> str:
     """Short and stable per convention, so cached lookups of different repositories don't mix."""
     if convention == CONVENTION:
         return "default"
-    return hashlib.sha256(orjson.dumps(convention.as_dict(), option=orjson.OPT_SORT_KEYS)).hexdigest()[:16]
+    return hashlib.sha256(jsoncodec.dumps(convention.as_dict(), sort_keys=True)).hexdigest()[:16]
 
 
 @dataclass(frozen=True, slots=True)
@@ -70,7 +69,7 @@ class DocumentView:
 
 
 def config_hash(config: dict[str, Any]) -> str:
-    return hashlib.sha256(orjson.dumps(config, option=orjson.OPT_SORT_KEYS)).hexdigest()
+    return hashlib.sha256(jsoncodec.dumps(config, sort_keys=True)).hexdigest()
 
 
 class SourceCode:

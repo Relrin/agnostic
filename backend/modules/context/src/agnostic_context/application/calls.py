@@ -9,11 +9,10 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any, cast
 
-import orjson
-
 from agnostic_agentos_client import AgentOSError
 from agnostic_gateway.facade import GatewayFacade, GatewayResponse
 from agnostic_instances.facade import Instance, InstancesFacade
+from agnostic_kernel import jsoncodec
 from agnostic_kernel.auth import Authorizer, Principal
 from agnostic_kernel.ephemeral import EphemeralStore
 from agnostic_kernel.errors import AppError, ForbiddenError, NotFoundError, ValidationFailedError
@@ -117,7 +116,7 @@ class ContextCalls:
         key = f"context:bridge:{instance.id}"
         cached = await self._store.get(key)
         if cached is not None:
-            return endpoint in cast("list[str]", orjson.loads(cached))
+            return endpoint in cast("list[str]", jsoncodec.loads(cached))
         try:
             body = await self._instances.system_call(instance, "GET", "/agnostic/v1/capabilities")
         except AgentOSError as exc:
@@ -128,7 +127,7 @@ class ContextCalls:
             if isinstance(body, dict)
             else []
         )
-        await self._store.set(key, orjson.dumps(endpoints), ttl=BRIDGE_TTL)
+        await self._store.set(key, jsoncodec.dumps(endpoints), ttl=BRIDGE_TTL)
         return endpoint in endpoints
 
 

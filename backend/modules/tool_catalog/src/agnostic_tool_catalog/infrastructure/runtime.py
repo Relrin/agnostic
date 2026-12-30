@@ -4,11 +4,11 @@ from __future__ import annotations
 
 from typing import Any, cast
 
-import orjson
 from procrastinate.types import JSONValue
 
 from agnostic_agentos_client import AgentOSError
 from agnostic_instances.facade import Instance, InstancesFacade
+from agnostic_kernel import jsoncodec
 from agnostic_kernel.ephemeral import EphemeralStore
 from agnostic_kernel.jobs import JobQueue
 from agnostic_kernel.logging import get_logger
@@ -36,14 +36,14 @@ class BridgeClient:
         key = f"tool_catalog:status:{instance.id}"
         cached = await self._store.get(key)
         if cached is not None:
-            value = orjson.loads(cached)
+            value = jsoncodec.loads(cached)
             return cast("dict[str, Any]", value) if isinstance(value, dict) else None
         try:
             body = await self._instances.system_call(instance, "GET", BRIDGE_STATUS)
         except AgentOSError:
             body = None
         report = cast("dict[str, Any]", body) if isinstance(body, dict) else None
-        await self._store.set(key, orjson.dumps(report) if report is not None else UNAVAILABLE, ttl=STATUS_TTL)
+        await self._store.set(key, jsoncodec.dumps(report) if report is not None else UNAVAILABLE, ttl=STATUS_TTL)
         return report
 
     async def nudge(self, instance: Instance) -> bool:

@@ -6,11 +6,11 @@ from collections.abc import Sequence
 from datetime import timedelta
 from typing import Any, cast
 
-import orjson
 from sqlalchemy import CursorResult, delete, func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from agnostic_kernel import jsoncodec
 from agnostic_kernel.crypto import SecretBox
 from agnostic_kernel.db import aware, aware_or_none, utcnow
 from agnostic_kernel.errors import NotFoundError, VersionConflictError
@@ -80,7 +80,7 @@ class SqlSourceStore:
         row.last_error = connection.last_error
         row.last_checked_at = connection.last_checked_at
         if secrets is not None:
-            row.config_enc = self._box.seal(orjson.dumps(_secrets_dict(secrets)))
+            row.config_enc = self._box.seal(jsoncodec.dumps(_secrets_dict(secrets)))
         row.version = (row.version or 0) + 1
         await self._session.flush()
         return _connection(row)
@@ -89,7 +89,7 @@ class SqlSourceStore:
         row = await self._session.get(ConnectionRow, connection_id)
         if row is None or not row.config_enc:
             return Secrets()
-        data = cast("dict[str, Any]", orjson.loads(self._box.open(row.config_enc)))
+        data = cast("dict[str, Any]", jsoncodec.loads(self._box.open(row.config_enc)))
         return Secrets(
             token=data.get("token"),
             private_key=data.get("private_key"),

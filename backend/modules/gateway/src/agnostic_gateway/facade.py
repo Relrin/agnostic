@@ -13,8 +13,6 @@ from dataclasses import dataclass
 from typing import Any, Protocol
 from urllib.parse import urlencode
 
-import orjson
-
 from agnostic_gateway.application.elevation import (
     ElevatedResponse,
     ElevatedStream,
@@ -25,6 +23,7 @@ from agnostic_gateway.application.elevation import (
 )
 from agnostic_gateway.application.proxy import Gateway, ProxyRequest
 from agnostic_instances.facade import Instance
+from agnostic_kernel import jsoncodec
 from agnostic_kernel.auth import Principal
 from agnostic_kernel.errors import AppError
 
@@ -150,7 +149,7 @@ class GatewayFacadeImpl:
         body: AsyncIterator[bytes] | None = None
         if json is not None:
             headers.append(("content-type", "application/json"))
-            body = _once(orjson.dumps(json))
+            body = _once(jsoncodec.dumps(json))
         elif form is not None:
             headers.append(("content-type", "application/x-www-form-urlencoded"))
             body = _once(urlencode(dict(form)).encode())

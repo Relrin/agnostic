@@ -9,8 +9,6 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any, cast
 
-import orjson
-
 from agnostic_audit.facade import Actor, AuditEntry, AuditLog
 from agnostic_identity.application.mfa import LoginChallenges, MfaChallengeExpiredError, MfaInvalidError, SecondFactors
 from agnostic_identity.application.policy import AuthPolicies
@@ -36,6 +34,7 @@ from agnostic_identity.domain.users import (
     normalize_email,
     safe_next,
 )
+from agnostic_kernel import jsoncodec
 from agnostic_kernel.context import current_client
 from agnostic_kernel.crypto import hash_token, new_token
 from agnostic_kernel.db import utcnow
@@ -451,7 +450,7 @@ class StartSso:
             )
             payload = {"provider_id": provider_id, "nonce": "", "verifier": "", "next": safe_next(next_path)}
             await self._store.set(
-                f"sso:{state}", orjson.dumps({**payload, "request_id": request_id}), ttl=SSO_STATE_TTL
+                f"sso:{state}", jsoncodec.dumps({**payload, "request_id": request_id}), ttl=SSO_STATE_TTL
             )
             return url
         client = await self._clients.get(provider_id)
@@ -459,7 +458,7 @@ class StartSso:
             raise NotFoundError(f"There is no sign-in provider {provider_id!r}.")
         nonce, verifier = new_token(24), new_token(48)
         payload = {"provider_id": provider_id, "nonce": nonce, "verifier": verifier, "next": safe_next(next_path)}
-        await self._store.set(f"sso:{state}", orjson.dumps(payload), ttl=SSO_STATE_TTL)
+        await self._store.set(f"sso:{state}", jsoncodec.dumps(payload), ttl=SSO_STATE_TTL)
         return await client.authorization_url(
             redirect_uri=self._policy.callback_url(provider_id),
             state=state,
@@ -549,7 +548,7 @@ async def _saved_state(store: EphemeralStore, state: str) -> _SsoState:
     raw = await store.pop(f"sso:{state}")
     if raw is None:
         raise SsoError("state_expired", "The sign-in took too long or was already used. Start again.")
-    return _SsoState(**orjson.loads(raw))
+    return _SsoState(**jsoncodec.loads(raw))
 
 
 class CompleteSso:

@@ -9,7 +9,6 @@ import time
 from collections.abc import Mapping
 from typing import Any, cast
 
-import orjson
 from dishka import AsyncContainer
 
 from agnostic_assistant.application.limits import AnswerLimits
@@ -37,6 +36,7 @@ from agnostic_assistant.domain.settings import AiSettings
 from agnostic_audit.facade import AuditEntry, AuditLog, actor_of
 from agnostic_identity.facade import IdentityFacade
 from agnostic_instances.facade import Instance, InstancesFacade
+from agnostic_kernel import jsoncodec
 from agnostic_kernel.auth import Principal
 from agnostic_kernel.db import utcnow
 from agnostic_kernel.logging import get_logger
@@ -288,7 +288,7 @@ class AnswerMessage:
         material = message.subject.get("material")
         usable = {spec.name: spec for spec in specs}
         redaction = Redaction(settings.redact_tool_args, settings.redact_user_messages)
-        parts = [f"{explainer.label} for: {orjson.dumps(dict(subject)).decode()}"]
+        parts = [f"{explainer.label} for: {jsoncodec.dumps(dict(subject)).decode()}"]
         for index, (name, arguments) in enumerate(explainer.calls(subject, has_material=material is not None)):
             tool_id = f"gather_{index}"
             await self._relay.publish(message.id, events.TOOL_STARTED, {"id": tool_id, "name": name})
@@ -297,7 +297,7 @@ class AnswerMessage:
             if spec is None:
                 scope = self._toolbox.scope_of(name)
                 detail = f"needs {scope}" if scope else "not available"
-                parts.append(quote(f"tool:{name}", orjson.dumps({"denied": True, "detail": detail}).decode()))
+                parts.append(quote(f"tool:{name}", jsoncodec.dumps({"denied": True, "detail": detail}).decode()))
                 item = ToolCallRecord(tool_id, name, "denied", 0, detail)
             else:
                 parts.append(
@@ -316,7 +316,7 @@ class AnswerMessage:
             records.append(item)
             await self._relay.publish(message.id, events.TOOL_COMPLETED, _tool_event(item))
         if material is not None:
-            parts.append(quote("page", orjson.dumps(redaction.apply(material), default=str).decode()))
+            parts.append(quote("page", jsoncodec.dumps(redaction.apply(material), default=str).decode()))
         return EngineRequest(
             model=model,
             connection=self._connection(settings, await self._store.api_key()),

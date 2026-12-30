@@ -5,11 +5,10 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any, cast
 
-import orjson
-
 from agnostic_agentos_client import AgentOSError
 from agnostic_gateway.facade import GatewayFacade, GatewayResponse
 from agnostic_instances.facade import Instance, InstancesFacade
+from agnostic_kernel import jsoncodec
 from agnostic_kernel.auth import Authorizer, Principal
 from agnostic_kernel.ephemeral import EphemeralStore
 from agnostic_kernel.errors import AppError, ConflictError, ForbiddenError, NotFoundError, ValidationFailedError
@@ -197,7 +196,7 @@ class StudioAccess:
         key = f"studio:bridge:{instance.id}"
         cached = await self._store.get(key)
         if cached is not None:
-            return frozenset(cast("list[str]", orjson.loads(cached)))
+            return frozenset(cast("list[str]", jsoncodec.loads(cached)))
         try:
             body = await self._instances.system_call(instance, "GET", "/agnostic/v1/capabilities")
         except AgentOSError as exc:
@@ -209,7 +208,7 @@ class StudioAccess:
             )
             endpoints = sorted(str(item) for item in raw)
             ttl = BRIDGE_TTL
-        await self._store.set(key, orjson.dumps(endpoints), ttl=ttl)
+        await self._store.set(key, jsoncodec.dumps(endpoints), ttl=ttl)
         return frozenset(endpoints)
 
     async def refresh_coding_agents(self, instance: Instance) -> None:
@@ -223,10 +222,10 @@ class StudioAccess:
 
     async def cached(self, key: str) -> Any:  # noqa: ANN401
         raw = await self._store.get(key)
-        return orjson.loads(raw) if raw is not None else None
+        return jsoncodec.loads(raw) if raw is not None else None
 
     async def cache(self, key: str, value: Any, ttl: float) -> None:  # noqa: ANN401
-        await self._store.set(key, orjson.dumps(value), ttl=ttl)
+        await self._store.set(key, jsoncodec.dumps(value), ttl=ttl)
 
     async def forget(self, key: str) -> None:
         await self._store.delete(key)
@@ -236,8 +235,8 @@ def _decoded(body: str | None) -> object:
     if not body:
         return None
     try:
-        return orjson.loads(body)
-    except orjson.JSONDecodeError:
+        return jsoncodec.loads(body)
+    except jsoncodec.JSONDecodeError:
         return body
 
 

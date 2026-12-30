@@ -11,14 +11,13 @@ from collections.abc import Iterable, Mapping
 from dataclasses import asdict
 from datetime import datetime
 
-import orjson
-
 from agnostic_access.application.ports import BindingRepository, RoleRepository
 from agnostic_access.domain.effective import EffectiveAccess, Explanation, Grant, compute_access, explain
 from agnostic_access.domain.roles import BUILT_IN_ROLES, AccessRole, PrincipalKind
 from agnostic_access.domain.scopes import AGENTOS_SCOPES, CONTROL_PLANE_EXTRA, ScopeSpec, split
 from agnostic_directory.facade import DirectoryFacade
 from agnostic_instances.facade import Instance, InstancesFacade
+from agnostic_kernel import jsoncodec
 from agnostic_kernel.auth import Authorizer, Decision, Principal
 from agnostic_kernel.db import utcnow
 from agnostic_kernel.ephemeral import EphemeralStore, access_generation
@@ -84,7 +83,7 @@ def _grant_dict(grant: Grant) -> dict[str, object]:
 
 
 def _dump(access: EffectiveAccess) -> bytes:
-    return orjson.dumps(
+    return jsoncodec.dumps(
         {
             "user_id": access.user_id,
             "principal_kind": access.principal_kind,
@@ -97,7 +96,7 @@ def _dump(access: EffectiveAccess) -> bytes:
 
 
 def _load(raw: bytes, control_plane: frozenset[str]) -> EffectiveAccess:
-    data = orjson.loads(raw)
+    data = jsoncodec.loads(raw)
     grants = tuple(
         Grant(
             scope=item["scope"],

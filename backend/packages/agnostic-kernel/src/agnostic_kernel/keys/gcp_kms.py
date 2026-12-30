@@ -15,10 +15,10 @@ from pathlib import Path
 from typing import Any, cast
 
 import httpx
-import orjson
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import padding, rsa
 
+from agnostic_kernel import jsoncodec
 from agnostic_kernel.keys import WRAP_CONTEXT, KeyProviderError, env, send
 from agnostic_kernel.settings import GcpKmsSettings
 
@@ -45,7 +45,7 @@ def service_account_assertion(info: Mapping[str, Any], *, now: int) -> str:
     if info.get("private_key_id"):
         header["kid"] = str(info["private_key_id"])
     claims = {"iss": info.get("client_email"), "scope": SCOPE, "aud": TOKEN_URL, "iat": now, "exp": now + ASSERTION_TTL}
-    signing_input = f"{_b64url(orjson.dumps(header))}.{_b64url(orjson.dumps(claims))}".encode()
+    signing_input = f"{_b64url(jsoncodec.dumps(header))}.{_b64url(jsoncodec.dumps(claims))}".encode()
     signature = key.sign(signing_input, padding.PKCS1v15(), hashes.SHA256())
     return f"{signing_input.decode()}.{_b64url(signature)}"
 
@@ -70,7 +70,7 @@ class GcpKmsProvider:
             Path(value) if (value := env("GOOGLE_APPLICATION_CREDENTIALS")) else None
         )
         if credentials is not None:
-            info = cast("dict[str, Any]", orjson.loads(credentials.read_bytes()))
+            info = cast("dict[str, Any]", jsoncodec.loads(credentials.read_bytes()))
             if info.get("type") != "service_account":
                 raise KeyProviderError("the credentials file must be a service-account key")
             request = self._client.build_request(

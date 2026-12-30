@@ -4,11 +4,10 @@ from __future__ import annotations
 
 from datetime import datetime
 
-import orjson
-
 from agnostic_identity.application.ports import AuthPolicyRepository
 from agnostic_identity.domain.policy import AuthPolicy, MfaPolicy
 from agnostic_identity.domain.users import SessionPolicy
+from agnostic_kernel import jsoncodec
 from agnostic_kernel.ephemeral import EphemeralStore
 
 POLICY_CACHE_KEY = "identity:auth_policy"
@@ -16,7 +15,7 @@ POLICY_CACHE_SECONDS = 60
 
 
 def _encode(policy: AuthPolicy) -> bytes:
-    return orjson.dumps(
+    return jsoncodec.dumps(
         {
             "enforce_sso": policy.enforce_sso,
             "break_glass_user_id": policy.break_glass_user_id,
@@ -30,7 +29,7 @@ def _encode(policy: AuthPolicy) -> bytes:
 
 
 def _decode(raw: bytes) -> AuthPolicy:
-    data = orjson.loads(raw)
+    data = jsoncodec.loads(raw)
     return AuthPolicy(
         enforce_sso=bool(data["enforce_sso"]),
         break_glass_user_id=data["break_glass_user_id"],

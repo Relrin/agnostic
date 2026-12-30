@@ -6,12 +6,11 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any, cast
 
-import orjson
-
 from agnostic_agentos_client import AgentOSError
 from agnostic_evals.domain.model import EvalRuleError
 from agnostic_gateway.facade import GatewayFacade, GatewayResponse
 from agnostic_instances.facade import Instance, InstancesFacade
+from agnostic_kernel import jsoncodec
 from agnostic_kernel.auth import Authorizer, Principal
 from agnostic_kernel.ephemeral import EphemeralStore
 from agnostic_kernel.errors import AppError, ForbiddenError, NotFoundError, ValidationFailedError
@@ -120,7 +119,7 @@ class EvalAccess:
         key = f"evals:bridge:{instance.id}"
         cached = await self._store.get(key)
         if cached is not None:
-            value = cast("dict[str, Any]", orjson.loads(cached))
+            value = cast("dict[str, Any]", jsoncodec.loads(cached))
             return BridgeSupport(
                 installed=bool(value["installed"]), versions=bool(value["versions"]), reason=value.get("reason")
             )
@@ -154,5 +153,5 @@ class EvalAccess:
                 else f"The agnostic-bridge on {instance.display_name} predates version-pinned evals; upgrade it.",
             )
         payload = {"installed": support.installed, "versions": support.versions, "reason": support.reason}
-        await self._store.set(key, orjson.dumps(payload), ttl=ttl)
+        await self._store.set(key, jsoncodec.dumps(payload), ttl=ttl)
         return support

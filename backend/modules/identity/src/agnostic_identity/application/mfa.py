@@ -7,8 +7,6 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
-import orjson
-
 from agnostic_audit.facade import AuditEntry, AuditLog, actor_of
 from agnostic_identity.application.policy import AuthPolicies
 from agnostic_identity.application.ports import MembershipDirectory, MfaRepository, UserRepository, WebAuthnVerifier
@@ -24,6 +22,7 @@ from agnostic_identity.domain.mfa import (
 )
 from agnostic_identity.domain.policy import MfaPolicy
 from agnostic_identity.domain.users import User
+from agnostic_kernel import jsoncodec
 from agnostic_kernel.auth import Principal
 from agnostic_kernel.crypto import SecretBox, SecretDecryptionError, hash_token, new_token
 from agnostic_kernel.db import utcnow
@@ -365,12 +364,12 @@ class LoginChallenges:
     async def open(self, user: User, *, enroll: bool) -> str:
         token = new_token(32)
         payload = {"user_id": user.id, "email": user.email, "enroll": enroll, "attempts": 0}
-        await self._store.set(f"mfa:{self.purpose(token)}", orjson.dumps(payload), ttl=LOGIN_CHALLENGE_SECONDS)
+        await self._store.set(f"mfa:{self.purpose(token)}", jsoncodec.dumps(payload), ttl=LOGIN_CHALLENGE_SECONDS)
         return token
 
     async def get(self, token: str) -> LoginChallenge | None:
         raw = await self._store.get(f"mfa:{self.purpose(token)}")
-        return LoginChallenge(**orjson.loads(raw)) if raw else None
+        return LoginChallenge(**jsoncodec.loads(raw)) if raw else None
 
     async def failed(self, token: str, challenge: LoginChallenge) -> int:
         """Count a wrong answer; after five the challenge is gone and the person signs in again."""
@@ -380,7 +379,7 @@ class LoginChallenges:
             await self._store.delete(key)
         else:
             payload = {"user_id": challenge.user_id, "email": challenge.email, "enroll": challenge.enroll}
-            await self._store.set(key, orjson.dumps({**payload, "attempts": attempts}), ttl=LOGIN_CHALLENGE_SECONDS)
+            await self._store.set(key, jsoncodec.dumps({**payload, "attempts": attempts}), ttl=LOGIN_CHALLENGE_SECONDS)
         return attempts
 
     async def close(self, token: str) -> None:

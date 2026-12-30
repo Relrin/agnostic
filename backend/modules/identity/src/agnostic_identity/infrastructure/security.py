@@ -5,11 +5,11 @@ from __future__ import annotations
 import asyncio
 from datetime import datetime
 
-import orjson
 from argon2 import PasswordHasher as Argon2
 from argon2.exceptions import InvalidHashError, VerificationError, VerifyMismatchError
 
 from agnostic_identity.domain.users import WebSession
+from agnostic_kernel import jsoncodec
 from agnostic_kernel.ephemeral import EphemeralStore
 
 
@@ -52,13 +52,13 @@ class EphemeralSessionStore:
             "method": session.method,
             "authenticated_at": session.authenticated_at.isoformat() if session.authenticated_at else None,
         }
-        await self._store.set(f"sess:{session.key}", orjson.dumps(payload), ttl=ttl)
+        await self._store.set(f"sess:{session.key}", jsoncodec.dumps(payload), ttl=ttl)
 
     async def load(self, key: str) -> WebSession | None:
         raw = await self._store.get(f"sess:{key}")
         if raw is None:
             return None
-        data = orjson.loads(raw)
+        data = jsoncodec.loads(raw)
         return WebSession(
             key=key,
             user_id=data["user_id"],

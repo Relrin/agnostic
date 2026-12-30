@@ -5,7 +5,6 @@ import contextlib
 from typing import Any
 
 import httpx
-import orjson
 import procrastinate
 import pytest
 from alembic.autogenerate import compare_metadata
@@ -14,7 +13,7 @@ from asgi_lifespan import LifespanManager
 from sqlalchemy import Connection, ForeignKeyConstraint, text
 from sqlalchemy.sql.schema import SchemaItem
 
-from agnostic_kernel import migrations_runner
+from agnostic_kernel import jsoncodec, migrations_runner
 from agnostic_kernel.cache import create_redis, detect_server, probe_commands
 from agnostic_kernel.checks import run_endpoint_checks
 from agnostic_kernel.container import build_container
@@ -163,7 +162,7 @@ async def test_job_progress_is_stored_and_published(settings: Settings) -> None:
                 if message:
                     data = message["data"]
                     assert isinstance(data, bytes)
-                    messages.append(orjson.loads(data))
+                    messages.append(jsoncodec.loads(data))
         await pubsub.aclose()  # pyright: ignore[reportUnknownMemberType]
         await redis.aclose()
         assert [m["progress"] for m in messages] == [0.5, 1.0]

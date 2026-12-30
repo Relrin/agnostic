@@ -7,8 +7,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
-import orjson
-
+from agnostic_kernel import jsoncodec
 from agnostic_notifications.application.ports import OutboundResponse
 
 
@@ -33,7 +32,7 @@ class FakeSlack:
         form: Mapping[str, str] | None = None,
         headers: Mapping[str, str] | None = None,
     ) -> OutboundResponse:
-        body = json if json is not None else (orjson.loads(content) if content else None)
+        body = json if json is not None else (jsoncodec.loads(content) if content else None)
         self.requests.append({"url": url, "json": body, "form": dict(form or {}), "headers": dict(headers or {})})
         if "/hooks/" in url:
             if self.fail_webhooks:

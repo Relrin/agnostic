@@ -13,8 +13,6 @@ from collections.abc import Mapping, Sequence
 from dataclasses import asdict, dataclass
 from typing import Any, cast
 
-import orjson
-
 from agnostic_approvals.application.ports import ApprovalStore
 from agnostic_approvals.application.resolution import (
     ContinueState,
@@ -26,6 +24,7 @@ from agnostic_approvals.domain.decisions import Approval, ApprovalShapeError, De
 from agnostic_audit.facade import AuditEntry, AuditLog, actor_of
 from agnostic_gateway.facade import GatewayFacade
 from agnostic_instances.facade import Instance
+from agnostic_kernel import jsoncodec
 from agnostic_kernel.auth import Principal
 from agnostic_kernel.ephemeral import EphemeralStore
 from agnostic_kernel.errors import AppError, ConflictError, NotFoundError, ValidationFailedError
@@ -68,11 +67,11 @@ class DecideResult:
     args_changed: Sequence[str]
 
     def to_json(self) -> bytes:
-        return orjson.dumps(asdict(self))
+        return jsoncodec.dumps(asdict(self))
 
     @classmethod
     def from_json(cls, raw: bytes) -> DecideResult:
-        value = orjson.loads(raw)
+        value = jsoncodec.loads(raw)
         value["args_changed"] = tuple(value.get("args_changed") or ())
         return cls(**value)
 

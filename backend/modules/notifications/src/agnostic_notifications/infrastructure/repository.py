@@ -6,10 +6,10 @@ from collections.abc import Mapping, Sequence
 from datetime import datetime, time
 from typing import Any, cast
 
-import orjson
 from sqlalchemy import and_, delete, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from agnostic_kernel import jsoncodec
 from agnostic_kernel.crypto import SecretBox
 from agnostic_kernel.db import aware, aware_or_none, utcnow
 from agnostic_kernel.errors import NotFoundError
@@ -42,7 +42,7 @@ class SqlChannelRepository:
             id=row.id,
             kind=cast("ChannelKind", row.kind),
             name=row.name,
-            config=cast("dict[str, Any]", orjson.loads(self._secrets.open(row.config_enc))),
+            config=cast("dict[str, Any]", jsoncodec.loads(self._secrets.open(row.config_enc))),
             events=tuple(row.events or ()),
             instance_ids=tuple(row.instance_ids or ()),
             enabled=row.enabled,
@@ -65,7 +65,7 @@ class SqlChannelRepository:
             id=new_id("nch"),
             kind=channel.kind,
             name=channel.name,
-            config_enc=self._secrets.seal(orjson.dumps(dict(channel.config))),
+            config_enc=self._secrets.seal(jsoncodec.dumps(dict(channel.config))),
             events=list(channel.events),
             instance_ids=list(channel.instance_ids),
             enabled=channel.enabled,
@@ -83,7 +83,7 @@ class SqlChannelRepository:
             raise NotFoundError(f"There is no notification channel {channel_id!r}.")
         for key, value in changes.items():
             if key == "config":
-                row.config_enc = self._secrets.seal(orjson.dumps(dict(value)))
+                row.config_enc = self._secrets.seal(jsoncodec.dumps(dict(value)))
             elif key in {"events", "instance_ids"}:
                 setattr(row, key, list(value))
             else:

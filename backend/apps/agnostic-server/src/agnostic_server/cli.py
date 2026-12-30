@@ -7,12 +7,11 @@ import sys
 from pathlib import Path
 from typing import Annotated
 
-import orjson
 import typer
 import uvicorn
 import watchfiles
 
-from agnostic_kernel import metrics, migrations_runner
+from agnostic_kernel import jsoncodec, metrics, migrations_runner
 from agnostic_kernel.bootstrap import Bootstrapper, BootstrapResult, OwnerAccount
 from agnostic_kernel.checks import run_all_checks
 from agnostic_kernel.container import build_container
@@ -189,7 +188,7 @@ def config_check(
 ) -> None:
     """Print the effective configuration (secrets redacted); with --connect, probe each endpoint."""
     settings = Settings()
-    typer.echo(orjson.dumps(settings.redacted(), option=orjson.OPT_INDENT_2 | orjson.OPT_SORT_KEYS).decode())
+    typer.echo(jsoncodec.dumps(settings.redacted(), indent=2, sort_keys=True).decode())
     try:
         modules = load_modules(settings.modules.disabled)
     except ModuleGraphError as exc:
@@ -286,7 +285,7 @@ def openapi(
 
     settings = Settings(log={"level": "WARNING", "format": "console"})  # pyright: ignore[reportArgumentType]
     document = create_app(settings).openapi()
-    data = orjson.dumps(document, option=orjson.OPT_INDENT_2 | orjson.OPT_SORT_KEYS) + b"\n"
+    data = jsoncodec.dumps(document, indent=2, sort_keys=True) + b"\n"
     if out is None:
         _ = sys.stdout.buffer.write(data)
     else:

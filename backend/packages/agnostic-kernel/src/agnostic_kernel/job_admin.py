@@ -10,12 +10,11 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any, cast
 
-import orjson
 import procrastinate
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from agnostic_kernel import metrics
+from agnostic_kernel import jsoncodec, metrics
 from agnostic_kernel.db import JOBS_SCHEMA
 
 
@@ -139,7 +138,7 @@ class JobAdmin:
 
 
 def _args(raw: object) -> list[str]:
-    loaded: object = orjson.loads(raw) if isinstance(raw, str | bytes) else raw
+    loaded: object = jsoncodec.loads(raw) if isinstance(raw, str | bytes) else raw
     return [str(key) for key in cast("dict[str, Any]", loaded)] if isinstance(loaded, dict) else []
 
 

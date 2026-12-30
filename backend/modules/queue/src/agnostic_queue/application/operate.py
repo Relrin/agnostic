@@ -16,12 +16,11 @@ from dataclasses import dataclass
 from datetime import timedelta
 from typing import Any, Literal, cast
 
-import orjson
-
 from agnostic_agentos_client import AgentOSError
 from agnostic_audit.facade import AuditEntry, AuditLog, actor_of
 from agnostic_gateway.facade import GatewayFacade, GatewayResponse
 from agnostic_instances.facade import Instance, InstancesFacade
+from agnostic_kernel import jsoncodec
 from agnostic_kernel.auth import Authorizer, Principal
 from agnostic_kernel.db import utcnow
 from agnostic_kernel.ephemeral import EphemeralStore
@@ -245,7 +244,7 @@ class Queue:
         """Fresh worker snapshots from the bridge, merged with the ones other replicas answered before."""
         key = WORKERS_KEY.format(instance=instance.id)
         raw = await self._store.get(key)
-        known = cast("dict[str, dict[str, Any]]", orjson.loads(raw)) if raw else {}
+        known = cast("dict[str, dict[str, Any]]", jsoncodec.loads(raw)) if raw else {}
         for _ in range(BRIDGE_PROBES):
             try:
                 body = await self._instances.system_call(instance, "GET", "/agnostic/v1/workers")
@@ -260,7 +259,7 @@ class Queue:
             if not fresh:
                 break
         if known:
-            await self._store.set(key, orjson.dumps(known), ttl=600)
+            await self._store.set(key, jsoncodec.dumps(known), ttl=600)
         return list(known.values())
 
     async def overview(self, principal: Principal, ref: str) -> Overview:
@@ -353,7 +352,7 @@ class Queue:
 
     async def _config(self, instance: Instance) -> dict[str, Any]:
         raw = await self._store.get(WORKERS_KEY.format(instance=instance.id))
-        known = cast("dict[str, dict[str, Any]]", orjson.loads(raw)) if raw else {}
+        known = cast("dict[str, dict[str, Any]]", jsoncodec.loads(raw)) if raw else {}
         configs = [cast("dict[str, Any]", snapshot.get("queue") or {}) for snapshot in known.values()]
         return configs[0] if configs else {}
 

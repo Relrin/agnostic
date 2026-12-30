@@ -8,10 +8,9 @@ from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from typing import Any, cast
 
-import orjson
-
 from agnostic_agentos_client import AgentOSError
 from agnostic_instances.facade import Instance, InstancesFacade
+from agnostic_kernel import jsoncodec
 from agnostic_kernel.auth import Authorizer, Principal
 from agnostic_kernel.db import utcnow
 from agnostic_kernel.ephemeral import EphemeralStore
@@ -223,11 +222,11 @@ class GetSpanStats:
         raw = await self._store.get(key)
         if raw is not None:
             try:
-                return _decode_stats(cast("_Encoded", orjson.loads(raw)))
-            except KeyError, TypeError, ValueError, orjson.JSONDecodeError:
+                return _decode_stats(cast("_Encoded", jsoncodec.loads(raw)))
+            except KeyError, TypeError, ValueError, jsoncodec.JSONDecodeError:
                 pass
         stats = await self._compute(instance, window_name, workflow_id)
-        await self._store.set(key, orjson.dumps(_encode_stats(stats)), ttl=self._ttl)
+        await self._store.set(key, jsoncodec.dumps(_encode_stats(stats)), ttl=self._ttl)
         return stats
 
     async def _system(self, instance: Instance, path: str, params: Mapping[str, str | int] | None = None) -> Any:  # noqa: ANN401

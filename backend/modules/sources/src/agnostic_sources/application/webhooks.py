@@ -9,8 +9,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any, cast
 
-import orjson
-
+from agnostic_kernel import jsoncodec
 from agnostic_kernel.db import utcnow
 from agnostic_kernel.errors import AppError, ValidationFailedError
 from agnostic_kernel.ids import new_id
@@ -54,8 +53,8 @@ class WebhookIntake:
     ) -> int:
         """The number of sources the delivery was accepted for."""
         try:
-            raw: object = orjson.loads(body) if body else {}
-        except orjson.JSONDecodeError as exc:
+            raw: object = jsoncodec.loads(body) if body else {}
+        except jsoncodec.JSONDecodeError as exc:
             raise ValidationFailedError("The webhook body isn't JSON.") from exc
         if not isinstance(raw, dict):
             raise ValidationFailedError("The webhook body isn't a JSON object.")

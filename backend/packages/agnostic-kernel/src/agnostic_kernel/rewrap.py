@@ -11,11 +11,11 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from typing import Any, cast
 
-import orjson
 from sqlalchemy import Column, MetaData, Table, select, update
 from sqlalchemy.ext.asyncio import AsyncEngine
 from sqlalchemy.types import Text, TypeEngine
 
+from agnostic_kernel import jsoncodec
 from agnostic_kernel.crypto import SecretBox
 from agnostic_kernel.db import SCHEMA, JsonDocument
 from agnostic_kernel.modules import SealedColumn
@@ -48,7 +48,7 @@ def _values(column_spec: SealedColumn, raw: object) -> list[str]:
 
 def _document(raw: object) -> dict[str, Any]:
     if isinstance(raw, str | bytes):
-        loaded: object = orjson.loads(raw)
+        loaded: object = jsoncodec.loads(raw)
         return cast("dict[str, Any]", loaded) if isinstance(loaded, dict) else {}
     return dict(cast("Mapping[str, Any]", raw)) if isinstance(raw, Mapping) else {}
 

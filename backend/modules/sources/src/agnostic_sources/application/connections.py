@@ -7,9 +7,8 @@ from dataclasses import dataclass, replace
 from typing import Any, cast
 from urllib.parse import quote, urlsplit
 
-import orjson
-
 from agnostic_audit.facade import AuditEntry, AuditLog, actor_of
+from agnostic_kernel import jsoncodec
 from agnostic_kernel.auth import Principal
 from agnostic_kernel.crypto import SecretBox, SecretDecryptionError
 from agnostic_kernel.db import utcnow
@@ -243,7 +242,7 @@ class Connections:
         if connection.auth_kind != "github_app" or not connection.app_slug:
             raise ValidationFailedError("Only GitHub App connections (with the app's slug) are installed.")
         state = self._box.seal(
-            orjson.dumps(
+            jsoncodec.dumps(
                 {
                     "connection_id": connection.id,
                     "user_id": principal.id,
@@ -259,7 +258,7 @@ class Connections:
         self, principal: Principal, state: str, installation_id: str
     ) -> tuple[Connection, str | None]:
         try:
-            data = cast("dict[str, Any]", orjson.loads(self._box.open(state)))
+            data = cast("dict[str, Any]", jsoncodec.loads(self._box.open(state)))
         except (SecretDecryptionError, ValueError) as exc:
             raise ValidationFailedError("The installation link expired or was tampered with; start again.") from exc
         if int(data.get("exp") or 0) < time.time():

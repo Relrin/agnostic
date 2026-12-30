@@ -7,7 +7,6 @@ from collections.abc import Mapping, Sequence
 from typing import Any, cast
 from urllib.parse import urlsplit
 
-import orjson
 from webauthn import (
     generate_authentication_options,
     generate_registration_options,
@@ -25,6 +24,7 @@ from webauthn.helpers.structs import (
 )
 
 from agnostic_identity.domain.mfa import NewWebAuthnCredential, WebAuthnCredential
+from agnostic_kernel import jsoncodec
 
 RP_NAME = "Agnostic"
 TIMEOUT_MS = 120_000
@@ -57,7 +57,7 @@ class PyWebAuthnVerifier:
                 user_verification=UserVerificationRequirement.PREFERRED,
             ),
         )
-        return cast("dict[str, Any]", orjson.loads(options_to_json(options))), options.challenge
+        return cast("dict[str, Any]", jsoncodec.loads(options_to_json(options))), options.challenge
 
     def verify_registration(self, credential: Mapping[str, Any], challenge: bytes) -> NewWebAuthnCredential:
         try:
@@ -89,7 +89,7 @@ class PyWebAuthnVerifier:
             ],
             user_verification=UserVerificationRequirement.PREFERRED,
         )
-        return cast("dict[str, Any]", orjson.loads(options_to_json(options))), options.challenge
+        return cast("dict[str, Any]", jsoncodec.loads(options_to_json(options))), options.challenge
 
     def credential_id(self, credential: Mapping[str, Any]) -> bytes | None:
         raw = credential.get("rawId") or credential.get("id")

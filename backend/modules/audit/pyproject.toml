@@ -10,7 +10,6 @@ dependencies = [
   "dishka==1.10.1",
   "fastapi==0.162.0",
   "httpx==0.28.1",
-  "orjson==3.13.0",
   "procrastinate==3.10.0",
   "pydantic==2.14.2",
   "pydantic-settings==2.16.2",

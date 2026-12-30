@@ -12,7 +12,6 @@ from collections.abc import AsyncGenerator, Iterable
 from contextlib import asynccontextmanager
 from typing import Any, cast
 
-import orjson
 import procrastinate
 from dishka import AsyncContainer
 from procrastinate.app import WorkerOptions
@@ -25,6 +24,7 @@ from sqlalchemy import Insert, func
 from sqlalchemy.dialects import postgresql, sqlite
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from agnostic_kernel import jsoncodec
 from agnostic_kernel.db import JOBS_SCHEMA, psycopg_conninfo
 from agnostic_kernel.logging import get_logger
 from agnostic_kernel.modules import JobSpec
@@ -177,7 +177,7 @@ class JobProgressReporter:
         async with self._sessionmaker.begin() as session:
             _ = await session.execute(_upsert(session.get_bind().dialect.name, values, changes))
         try:
-            _ = await self._redis.publish(f"evt:job:{job_id}", orjson.dumps(values))  # pyright: ignore[reportUnknownMemberType]
+            _ = await self._redis.publish(f"evt:job:{job_id}", jsoncodec.dumps(values))  # pyright: ignore[reportUnknownMemberType]
         except (RedisError, OSError) as exc:
             # Redis is ephemeral: losing it costs the live update, never the job.
             log.warning("jobs.progress_publish_failed", job_id=job_id, error=str(exc))

@@ -5,8 +5,7 @@ from __future__ import annotations
 from datetime import date, datetime
 from typing import Any, cast
 
-import orjson
-
+from agnostic_kernel import jsoncodec
 from agnostic_kernel.ephemeral import EphemeralStore
 from agnostic_observe.application.model import Overview
 from agnostic_observe.domain.attention import Action, AttentionItem, ErrorFacts, PendingApprovals, ScheduleFacts
@@ -21,7 +20,7 @@ def _dt(value: object) -> datetime | None:
 
 def encode(overview: Overview) -> bytes:
     """Everything except the per-viewer parts (activity, the ``cached`` flag)."""
-    return orjson.dumps(
+    return jsoncodec.dumps(
         {
             "instance_id": overview.instance_id,
             "range": overview.range,
@@ -83,7 +82,7 @@ def encode(overview: Overview) -> bytes:
 
 
 def decode(raw: bytes) -> Overview:
-    value = cast("dict[str, Any]", orjson.loads(raw))
+    value = cast("dict[str, Any]", jsoncodec.loads(raw))
     start, end = value["window"]
     overview = Overview(
         instance_id=str(value["instance_id"]),
@@ -133,7 +132,7 @@ class OverviewCache:
             return None
         try:
             return decode(raw)
-        except orjson.JSONDecodeError, KeyError, TypeError, ValueError:
+        except jsoncodec.JSONDecodeError, KeyError, TypeError, ValueError:
             return None
 
     async def put(self, overview: Overview) -> None:

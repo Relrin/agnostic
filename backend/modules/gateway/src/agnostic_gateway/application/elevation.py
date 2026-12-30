@@ -15,7 +15,6 @@ from datetime import timedelta
 from typing import Any
 
 import httpx
-import orjson
 
 from agnostic_access.facade import ADMIN_SCOPE
 from agnostic_agentos_client import InstanceUnreachableError
@@ -28,6 +27,7 @@ from agnostic_gateway.application.proxy import (
     deny_service_account,
 )
 from agnostic_instances.facade import AuthMode, Instance, InstancesFacade, InstanceStatus, SubClaimMode
+from agnostic_kernel import jsoncodec
 from agnostic_kernel.auth import Authorizer, Principal
 from agnostic_kernel.context import current_request_id
 from agnostic_kernel.ephemeral import EphemeralStore
@@ -199,7 +199,7 @@ class Elevation:
             headers["Accept"] = accept
         content: bytes | None = None
         if json is not None:
-            content = orjson.dumps(json)
+            content = jsoncodec.dumps(json)
             headers["Content-Type"] = "application/json"
         elif form is not None:
             content = _urlencode(form)
@@ -299,6 +299,6 @@ def decode_body(raw: bytes) -> Any:  # noqa: ANN401
     if not raw:
         return None
     try:
-        return orjson.loads(raw)
-    except orjson.JSONDecodeError:
+        return jsoncodec.loads(raw)
+    except jsoncodec.JSONDecodeError:
         return raw.decode(errors="replace")[:2000]

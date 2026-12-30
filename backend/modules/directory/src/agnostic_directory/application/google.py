@@ -19,8 +19,6 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import cast
 
-import orjson
-
 from agnostic_audit.facade import AuditEntry, actor_of
 from agnostic_directory.application.groups import READ, WRITE
 from agnostic_directory.application.ports import GoogleDirectoryError, GoogleUser
@@ -35,6 +33,7 @@ from agnostic_directory.domain.sync import (
     group_selected,
 )
 from agnostic_identity.facade import User, normalize_email
+from agnostic_kernel import jsoncodec
 from agnostic_kernel.auth import Principal
 from agnostic_kernel.crypto import SecretDecryptionError
 from agnostic_kernel.db import utcnow
@@ -70,8 +69,8 @@ class GoogleTest:
 def parse_service_account(text: str) -> tuple[str, str, str | None]:
     """``(client_email, private_key, private_key_id)`` from the JSON key file Google hands out."""
     try:
-        data = orjson.loads(text)
-    except orjson.JSONDecodeError as exc:
+        data = jsoncodec.loads(text)
+    except jsoncodec.JSONDecodeError as exc:
         raise InvalidSyncConfigError("Paste the service account's JSON key file.") from exc
     if not isinstance(data, dict):
         raise InvalidSyncConfigError("Paste the service account's JSON key file.")
@@ -126,7 +125,7 @@ class GoogleSettings:
             changes.append("enabled" if enabled else "disabled")
         sealed = None
         if credentials is not None and credentials != current:
-            sealed = self.c.box.seal(orjson.dumps(_credentials_json(credentials)))
+            sealed = self.c.box.seal(jsoncodec.dumps(_credentials_json(credentials)))
         await self.c.config.save_google(config_enc=sealed, group_filter=filters, enabled=enabled)
         if changes:
             _ = await self.c.audit.record(
@@ -247,8 +246,8 @@ def open_credentials(context: SyncContext, record: GoogleRecord) -> GoogleCreden
     if not record.config_enc:
         return None
     try:
-        data: dict[str, str | None] = orjson.loads(context.box.open(record.config_enc))
-    except (SecretDecryptionError, orjson.JSONDecodeError) as exc:
+        data: dict[str, str | None] = jsoncodec.loads(context.box.open(record.config_enc))
+    except (SecretDecryptionError, jsoncodec.JSONDecodeError) as exc:
         log.warning("directory.google_config_unreadable", error=str(exc))
         return None
     return GoogleCredentials(

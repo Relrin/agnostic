@@ -6,10 +6,10 @@ from collections.abc import Sequence
 from datetime import datetime
 from typing import Any
 
-import orjson
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from agnostic_kernel import jsoncodec
 from agnostic_kernel.db import aware, utcnow
 from agnostic_kernel.ids import new_id
 from agnostic_observe.application.ports import PriceEntry
@@ -81,8 +81,8 @@ class SqlComparisonStore:
         return row.result
 
     async def put(self, instance_id: str, trace_id: str, baseline_trace_id: str, result: dict[str, Any]) -> None:
-        # Round-trip through orjson: datetimes become strings, as they read back from a JSON column.
-        document: dict[str, Any] = orjson.loads(orjson.dumps(result))
+        # Round-trip through JSON: datetimes become strings, as they read back from a JSON column.
+        document: dict[str, Any] = jsoncodec.loads(jsoncodec.dumps(result))
         row = await self._session.get(TraceComparisonRow, (instance_id, trace_id, baseline_trace_id))
         if row is None:
             self._session.add(

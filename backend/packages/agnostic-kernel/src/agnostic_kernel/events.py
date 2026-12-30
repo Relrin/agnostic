@@ -18,12 +18,12 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any, Protocol, cast
 
-import orjson
 from redis.asyncio import Redis
 from redis.asyncio.client import PubSub
 from redis.exceptions import RedisError
 from ulid import ULID
 
+from agnostic_kernel import jsoncodec
 from agnostic_kernel.logging import get_logger
 
 log = get_logger(__name__)
@@ -64,11 +64,11 @@ class RealtimeEvent:
     """A ULID: sortable, so replay can return what came after a ``Last-Event-ID``."""
 
     def to_json(self) -> bytes:
-        return orjson.dumps({"id": self.id, "type": self.type, "instance_id": self.instance_id, "data": self.data})
+        return jsoncodec.dumps({"id": self.id, "type": self.type, "instance_id": self.instance_id, "data": self.data})
 
     @classmethod
     def from_json(cls, raw: bytes | str) -> RealtimeEvent:
-        value = cast("dict[str, Any]", orjson.loads(raw))
+        value = cast("dict[str, Any]", jsoncodec.loads(raw))
         return cls(
             type=str(value["type"]),
             data=cast("dict[str, Any]", value.get("data") or {}),
@@ -182,7 +182,7 @@ class _RedisSubscription:
             name = channel.decode() if isinstance(channel, bytes) else channel
             try:
                 return name.removeprefix(self._prefix), RealtimeEvent.from_json(cast("bytes", message["data"]))
-            except orjson.JSONDecodeError, KeyError:
+            except jsoncodec.JSONDecodeError, KeyError:
                 continue
         return None
 

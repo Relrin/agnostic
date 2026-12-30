@@ -16,10 +16,11 @@ from typing import Any
 from urllib.parse import parse_qs, unquote
 
 import httpx
-import orjson
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import padding, rsa
+
+from agnostic_kernel import jsoncodec
 
 TOKEN_URL = "https://oauth2.googleapis.com/token"
 API_PREFIX = "/admin/directory/v1"
@@ -77,7 +78,7 @@ class FakeGoogle:
         pem = self._key.private_bytes(
             serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption()
         ).decode()
-        return orjson.dumps(
+        return jsoncodec.dumps(
             {
                 "type": "service_account",
                 "project_id": "agnostic-test",
@@ -147,7 +148,7 @@ class FakeGoogle:
             )
         except InvalidSignature:
             return httpx.Response(400, json={"error": "invalid_grant", "error_description": "Invalid JWT Signature."})
-        header, claims = orjson.loads(_b64d(header_text)), orjson.loads(_b64d(claims_text))
+        header, claims = jsoncodec.loads(_b64d(header_text)), jsoncodec.loads(_b64d(claims_text))
         now = time.time()
         problems = [
             header.get("alg") != "RS256",

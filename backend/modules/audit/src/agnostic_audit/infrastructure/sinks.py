@@ -11,7 +11,6 @@ from contextlib import asynccontextmanager
 from importlib.metadata import PackageNotFoundError, version
 
 import httpx
-import orjson
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
@@ -30,6 +29,7 @@ from agnostic_audit.domain.siem import (
     webhook_signature,
 )
 from agnostic_audit.infrastructure.http import AuditHttp
+from agnostic_kernel import jsoncodec
 from agnostic_kernel.db import utcnow
 
 DELIVERY_LOCK_KEY = 0x6175646974736E6B
@@ -92,7 +92,7 @@ class SinkTransports:
         request = otlp_logs_request(events, sink.format, product_version=self._version, observed_at=utcnow())
         headers = {**dict(sink.config.get("headers") or {}), "content-type": "application/json"}
         url = f"{str(sink.config['endpoint']).rstrip('/')}/v1/logs"
-        response = await self._http.client.post(url, content=orjson.dumps(request), headers=headers)
+        response = await self._http.client.post(url, content=jsoncodec.dumps(request), headers=headers)
         return self._http_result(response)
 
     async def _syslog(self, sink: Sink, events: Sequence[AuditEvent]) -> DeliveryResult:

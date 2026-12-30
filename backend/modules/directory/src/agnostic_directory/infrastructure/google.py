@@ -15,12 +15,12 @@ from typing import Any, cast
 from urllib.parse import quote
 
 import httpx
-import orjson
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import padding, rsa
 
 from agnostic_directory.application.ports import GoogleDirectoryError, GoogleGroup, GoogleUser
 from agnostic_directory.domain.sync import GOOGLE_SCOPES, GoogleCredentials
+from agnostic_kernel import jsoncodec
 
 TOKEN_URL = "https://oauth2.googleapis.com/token"  # noqa: S105
 API_URL = "https://admin.googleapis.com/admin/directory/v1"
@@ -52,7 +52,7 @@ def signed_assertion(credentials: GoogleCredentials, *, now: int) -> str:
         "iat": now,
         "exp": now + ASSERTION_TTL,
     }
-    signing_input = f"{_b64(orjson.dumps(header))}.{_b64(orjson.dumps(claims))}".encode()
+    signing_input = f"{_b64(jsoncodec.dumps(header))}.{_b64(jsoncodec.dumps(claims))}".encode()
     signature = key.sign(signing_input, padding.PKCS1v15(), hashes.SHA256())
     return f"{signing_input.decode()}.{_b64(signature)}"
 

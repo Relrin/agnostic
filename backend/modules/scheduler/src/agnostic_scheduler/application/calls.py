@@ -5,11 +5,10 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any, cast
 
-import orjson
-
 from agnostic_agentos_client import AgentOSError
 from agnostic_gateway.facade import GatewayFacade, GatewayResponse
 from agnostic_instances.facade import Instance, InstancesFacade
+from agnostic_kernel import jsoncodec
 from agnostic_kernel.auth import Principal
 from agnostic_kernel.ephemeral import EphemeralStore
 from agnostic_kernel.errors import AppError, ConflictError, ForbiddenError, NotFoundError, ValidationFailedError
@@ -94,7 +93,7 @@ class SchedulerCalls:
         key = f"sch:bridge-workers:{instance.id}"
         cached = await self._store.get(key)
         if cached is not None:
-            value = orjson.loads(cached)
+            value = jsoncodec.loads(cached)
             return cast("dict[str, Any]", value) if isinstance(value, dict) else None
         try:
             body = await self._instances.system_call(instance, "GET", "/agnostic/v1/workers")
@@ -102,7 +101,7 @@ class SchedulerCalls:
             await self._store.set(key, b"null", ttl=BRIDGE_TTL)
             return None
         value = cast("dict[str, Any]", body) if isinstance(body, dict) else None
-        await self._store.set(key, orjson.dumps(value), ttl=BRIDGE_TTL)
+        await self._store.set(key, jsoncodec.dumps(value), ttl=BRIDGE_TTL)
         return value
 
     async def openapi_paths(self, instance: Instance) -> set[str] | None:
@@ -110,7 +109,7 @@ class SchedulerCalls:
         key = f"sch:openapi:{instance.id}"
         cached = await self._store.get(key)
         if cached is not None:
-            value = orjson.loads(cached)
+            value = jsoncodec.loads(cached)
             return set(cast("list[str]", value)) if isinstance(value, list) else None
         try:
             body = await self._instances.system_call(instance, "GET", "/openapi.json")
@@ -119,5 +118,5 @@ class SchedulerCalls:
             return None
         document = cast("dict[str, Any]", body) if isinstance(body, dict) else None
         paths = sorted(cast("dict[str, Any]", document.get("paths") or {})) if document is not None else None
-        await self._store.set(key, orjson.dumps(paths), ttl=300)
+        await self._store.set(key, jsoncodec.dumps(paths), ttl=300)
         return set(paths) if paths is not None else None
