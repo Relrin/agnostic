@@ -12,8 +12,8 @@ import {
   type CodeNote,
   type LineRange,
 } from "@agnostic/editor";
-import { Button, Tabs, TabsContent, TabsList, TabsTrigger, toast } from "@agnostic/ui";
-import { Code2, Copy, Database, RotateCcw } from "lucide-react";
+import { Button, Tabs, TabsContent, TabsList, TabsTrigger, cn, toast } from "@agnostic/ui";
+import { Code2, Copy, Database, RotateCcw, WandSparkles } from "lucide-react";
 import { useMemo, useState, type ReactNode } from "react";
 
 import type { Config, EditableKind } from "./config";
@@ -38,7 +38,7 @@ export function spanLines(spans: Record<string, SpanOut>, path: string | undefin
   return span ? { from: span.line, to: span.end_line } : undefined;
 }
 
-const KIND_LABEL: Record<EditableKind, string> = { agent: "Agent", team: "Team", workflow: "Workflow" };
+const KIND_LABEL: Record<EditableKind, string> = { agent: "Agent", team: "Agent team", workflow: "Workflow" };
 
 function status(source: SourceCode, pending: boolean): { text: string; tone: "ok" | "busy" | "problem" } {
   switch (source.state) {
@@ -75,6 +75,8 @@ export function CodePane({
   readOnly = false,
   sourceBar,
   incomingMarks,
+  onFormat,
+  variant = "card",
 }: {
   code: CodegenOut | undefined;
   source: SourceCode;
@@ -96,6 +98,10 @@ export function CodePane({
   sourceBar?: ReactNode;
   /** Lines of the shown code that came from the repository with the last pull. */
   incomingMarks?: Record<number, ChangeMark> | undefined;
+  /** Reformat the code as written; the "Format document" button shows only when this is given. */
+  onFormat?: (() => void) | undefined;
+  /** "card": a rounded, bordered box; "flush": edge to edge inside a pane that draws its own borders. */
+  variant?: "card" | "flush";
 }) {
   const [cursor, setCursor] = useState<{ line: number; col: number } | undefined>(undefined);
   const backed = source.codeBacked;
@@ -164,10 +170,18 @@ export function CodePane({
   return (
     <section
       aria-label={`${KIND_LABEL[kind]} code`}
-      className="flex min-h-0 flex-col overflow-hidden rounded-card border border-border bg-inset"
+      className={cn(
+        "flex min-h-0 flex-1 flex-col overflow-hidden bg-inset",
+        variant === "card" && "rounded-card border border-border",
+      )}
     >
       {sourceBar}
-      <div className="flex flex-wrap items-center gap-2 border-b border-border-subtle bg-canvas px-3 py-2 text-[12px]">
+      <div
+        className={cn(
+          "flex flex-wrap items-center gap-2 border-b border-border-subtle px-3 py-2 text-[12px]",
+          variant === "card" && "bg-canvas",
+        )}
+      >
         {backed ? (
           <span className="inline-flex items-center gap-1.5 text-fg-secondary">
             <Code2 aria-hidden className="size-3.5" />
@@ -183,7 +197,7 @@ export function CodePane({
           <span className="text-warning">The draft changed elsewhere since this code was saved.</span>
         )}
         <span className="flex-1" />
-        {uncommitted && <span className="font-mono text-[11.5px] text-warning">{uncommitted}</span>}
+        {uncommitted && <span className="text-[12px] text-warning">{uncommitted}</span>}
         {backed && !readOnly && (
           <Button variant="ghost" size="28" onClick={onGenerate}>
             <RotateCcw aria-hidden />
@@ -192,7 +206,7 @@ export function CodePane({
         )}
       </div>
       <Tabs defaultValue="code" className="flex min-h-0 flex-1 flex-col">
-        <div className="flex items-center gap-2 border-b border-border-subtle px-3">
+        <div className="flex items-center gap-0.5 border-b border-border-subtle pr-2 pl-3">
           <TabsList variant="underline" className="flex-1 border-0">
             <TabsTrigger value="code" className="font-mono text-[12px]">
               <span className="text-fg-muted">{folder}</span>
@@ -202,10 +216,22 @@ export function CodePane({
               {kind}.json
             </TabsTrigger>
           </TabsList>
+          {onFormat && !readOnly && (
+            <Button
+              variant="icon"
+              size="32"
+              aria-label="Format document"
+              title="Format document"
+              onClick={onFormat}
+            >
+              <WandSparkles aria-hidden />
+            </Button>
+          )}
           <Button
             variant="icon"
-            size="28"
+            size="32"
             aria-label="Copy code"
+            title="Copy code"
             onClick={() => {
               void navigator.clipboard.writeText(value ?? "").then(() => toast.success("Copied the code."));
             }}
@@ -240,7 +266,7 @@ export function CodePane({
           <CodeView value={json} language="json" ariaLabel={`${kind}.json`} />
         </TabsContent>
       </Tabs>
-      <div className="flex flex-wrap items-center gap-3 border-t border-border-subtle px-3 py-1.5 font-mono text-[11px] text-fg-muted">
+      <div className="flex min-h-7 flex-wrap items-center gap-4 border-t border-border-subtle px-4 py-1 text-[12px] text-fg-muted">
         <span className="inline-flex items-center gap-1.5" aria-live="polite">
           <span
             aria-hidden

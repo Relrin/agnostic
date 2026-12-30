@@ -30,7 +30,7 @@ export const DRAG_TYPE = "application/x-agnostic-step";
 export type DragItem = { type: NodeType; executor?: Executor | undefined } | { move: string };
 
 export type Actions = {
-  add: (slot: Slot, type: NodeType, executor?: Executor) => string | undefined;
+  add: (slot: Slot, type: NodeType, executor?: Executor, name?: string) => string | undefined;
   drop: (slot: Slot, item: DragItem) => void;
   remove: (path: string) => void;
   /** Remove several steps as one undoable edit. */
@@ -102,9 +102,9 @@ export function useActions(doc: DraftDocument, store: BuilderStore, readOnly: bo
       });
     };
     return {
-      add: (slot, type, executor) => {
+      add: (slot, type, executor, name) => {
         const path = run(`Add ${type}`, (config) =>
-          insertNode(config, slot, newNode(type, names(config), executor)),
+          insertNode(config, slot, newNode(type, names(config), executor, name)),
         );
         select(path);
         return path;

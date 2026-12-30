@@ -42,6 +42,8 @@ import {
   EnvBadge,
   HealthIndicator,
   InstanceSwitcher,
+  PageActionsOutlet,
+  PageActionsProvider,
   PageHeader,
   Toaster,
   TooltipProvider,
@@ -113,9 +115,10 @@ function useNavBadges(instance: InstanceOut | undefined): Record<string, NavBadg
       badges.approvals = { kind: "count", value: count, tone: "warning", label: `${String(count)} pending` };
     if (open)
       badges.sources = {
-        kind: "dot",
+        kind: "count",
+        value: open,
         tone: "danger",
-        label: open === 1 ? "1 conflict" : `${String(open)} conflicts`,
+        label: open === 1 ? "1 sync conflict" : `${String(open)} sync conflicts`,
       };
     return badges;
   }, [count, open]);
@@ -303,64 +306,74 @@ export function RootLayout() {
   );
 
   const groupLabel = activeEntry ? GROUP_LABELS[activeEntry.group] : undefined;
+  const orgScoped = activeEntry?.scope === "org";
+  const isHome = activeEntry?.id === "home";
   const unknownInstance =
     fromPath !== undefined && instances.data !== undefined && !findInstance(instances.data, fromPath);
 
   return (
     <RealtimeProvider>
       <TooltipProvider delayDuration={300}>
-        <ReauthProvider>
-          <AppShell sidebar={sidebar}>
-            <PageHeader
-              start={
-                <>
-                  <InstanceMenu instances={instances.data ?? []} active={active} />
-                  <Breadcrumb
-                    items={[
-                      ...(groupLabel ? [{ label: groupLabel }] : []),
-                      {
-                        label:
-                          activeEntry?.label ??
-                          (pathname.startsWith("/account")
-                            ? "Account"
-                            : pathname.startsWith("/instances")
-                              ? "Instances"
-                              : ""),
-                      },
-                    ]}
-                  />
-                </>
-              }
-              end={
-                <>
-                  {active ? <HealthIndicator health={health} /> : undefined}
-                  <NotificationBell />
-                </>
-              }
+        <PageActionsProvider>
+          <ReauthProvider>
+            <AppShell sidebar={sidebar}>
+              <PageHeader
+                start={
+                  <>
+                    {/* Org-level pages (People, Roles…) apply to every instance, so there's no switcher there. */}
+                    {orgScoped ? undefined : (
+                      <InstanceMenu instances={instances.data ?? []} active={active} />
+                    )}
+                    {isHome && active ? <HealthIndicator health={health} compact /> : undefined}
+                    <Breadcrumb
+                      items={[
+                        ...(orgScoped && org.data ? [{ label: org.data.name }] : []),
+                        ...(groupLabel ? [{ label: groupLabel }] : []),
+                        {
+                          label:
+                            activeEntry?.label ??
+                            (pathname.startsWith("/account")
+                              ? "Account"
+                              : pathname.startsWith("/instances")
+                                ? "Instances"
+                                : ""),
+                        },
+                      ]}
+                    />
+                    <PageActionsOutlet side="start" />
+                  </>
+                }
+                end={
+                  <>
+                    <PageActionsOutlet side="end" />
+                    <NotificationBell />
+                  </>
+                }
+              />
+              <UnreachableBanner instance={fromPath ? active : undefined} health={health} />
+              <div className="min-h-0 flex-1 overflow-auto">
+                {unknownInstance ? (
+                  <div className="mx-auto w-full max-w-[1320px] px-8 pt-6">
+                    <Callout tone="danger" title={`There is no instance ${fromPath}`}>
+                      It may have been renamed or deleted. <Link to="/instances">See all instances</Link>.
+                    </Callout>
+                  </div>
+                ) : (
+                  <Outlet />
+                )}
+              </div>
+            </AppShell>
+            <CommandPalette
+              open={paletteOpen}
+              onOpenChange={setPaletteOpen}
+              navigation={navigation}
+              commands={commands}
+              instance={instanceSlug}
+              instanceId={active?.id}
             />
-            <UnreachableBanner instance={fromPath ? active : undefined} health={health} />
-            <div className="min-h-0 flex-1 overflow-auto">
-              {unknownInstance ? (
-                <div className="mx-auto w-full max-w-[1320px] px-8 pt-6">
-                  <Callout tone="danger" title={`There is no instance ${fromPath}`}>
-                    It may have been renamed or deleted. <Link to="/instances">See all instances</Link>.
-                  </Callout>
-                </div>
-              ) : (
-                <Outlet />
-              )}
-            </div>
-          </AppShell>
-          <CommandPalette
-            open={paletteOpen}
-            onOpenChange={setPaletteOpen}
-            navigation={navigation}
-            commands={commands}
-            instance={instanceSlug}
-            instanceId={active?.id}
-          />
-        </ReauthProvider>
-        <Toaster />
+          </ReauthProvider>
+          <Toaster />
+        </PageActionsProvider>
       </TooltipProvider>
     </RealtimeProvider>
   );

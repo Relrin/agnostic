@@ -107,7 +107,7 @@ BUILT_IN_ROLES: tuple[AccessRole, ...] = (
             "workflows": ("read", "run", "write"),
             "components": _RWD,
             "registry": _READ,
-            "filesystem": _READ,
+            "filesystem": _RW,
             "sessions": _RW,
             "memories": _RW,
             "learnings": _RW,

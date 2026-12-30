@@ -54,15 +54,18 @@ export function checkStructured(
 function StructuredCard({ value, schema }: { value: unknown; schema: RegistryEntryOut | undefined }) {
   const result = checkStructured(value, schema?.code);
   return (
-    <div className="overflow-hidden rounded-card border border-border bg-inset">
-      <div className="flex items-center gap-2 border-b border-border-subtle px-3 py-1.5 text-[12px]">
-        <span className="font-medium">Structured output{schema ? ` · ${schema.name}` : ""}</span>
+    <div className="flex flex-col gap-2">
+      <div className="flex items-center gap-2 text-[12px] text-fg-muted">
+        Structured output
+        {schema && <code className="font-mono text-fg-secondary">{schema.name}</code>}
         <span className="flex-1" />
-        <span className={cn("font-mono text-[11.5px]", result.valid ? "text-accent" : "text-danger")}>
-          {result.valid ? "valid" : `missing ${result.missing.join(", ")}`}
+        <span className={cn(result.valid ? "text-success" : "text-danger")}>
+          {result.valid ? "Valid" : `Missing ${result.missing.join(", ")}`}
         </span>
       </div>
-      <pre className="overflow-auto p-3 font-mono text-[12px]">{JSON.stringify(value, null, 2)}</pre>
+      <pre className="overflow-auto rounded-control bg-surface p-3 font-mono text-[12px] leading-relaxed">
+        {JSON.stringify(value, null, 2)}
+      </pre>
     </div>
   );
 }
@@ -177,12 +180,9 @@ export function TestPane({
   const draftLabel = draft ? `Draft v${String(draft.version)}` : "Draft";
   const currentLabel = hasCurrent ? `v${String(currentVersion)} · current` : "current";
   return (
-    <section
-      aria-label="Test the draft"
-      className="flex min-h-0 flex-col gap-3 rounded-card border border-border bg-surface p-4"
-    >
-      <div className="flex flex-wrap items-center gap-2">
-        <h2 className="text-[13.5px] font-semibold">Test</h2>
+    <section aria-label="Test the draft" className="flex min-h-0 flex-1 flex-col">
+      <div className="flex flex-wrap items-center gap-2 border-b border-border-subtle px-4 py-3">
+        <h2 className="text-[14px] font-medium">Test</h2>
         <span className="flex-1" />
         <Select
           value={choice}
@@ -190,7 +190,7 @@ export function TestPane({
             setChoice(next as Choice);
           }}
         >
-          <SelectTrigger aria-label="Version to test" className="h-8 w-44">
+          <SelectTrigger aria-label="Version to test" className="h-8 w-36">
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
@@ -202,24 +202,28 @@ export function TestPane({
             {hasCurrent && <SelectItem value="current">{currentLabel}</SelectItem>}
           </SelectContent>
         </Select>
+        {draft && hasCurrent && runningDraft && (
+          <Checkbox
+            checked={compare}
+            onCheckedChange={(checked) => {
+              setCompare(checked === true);
+            }}
+            label={`Compare with v${String(currentVersion)}`}
+          />
+        )}
       </div>
-      {draft && hasCurrent && runningDraft && (
-        <Checkbox
-          checked={compare}
-          onCheckedChange={(checked) => {
-            setCompare(checked === true);
-          }}
-          label={`Compare with v${String(currentVersion)}`}
-        />
-      )}
       {draft && canTestDraft.allowed === false && (
-        <Callout tone="info">
-          AgentOS runs drafts only for their owner or an admin. Studio runs them for people holding
-          components:write; you can test the current version.
-        </Callout>
+        <div className="px-4 pt-4">
+          <Callout tone="info">
+            AgentOS runs drafts only for their owner or an admin. Studio runs them for people holding
+            components:write; you can test the current version.
+          </Callout>
+        </div>
       )}
       {runs ? (
-        <div className={cn("flex min-h-0 flex-1 gap-3 overflow-auto", runs.versus ? "flex-row" : "flex-col")}>
+        <div
+          className={cn("flex min-h-0 flex-1 gap-4 overflow-auto p-4", runs.versus ? "flex-row" : "flex-col")}
+        >
           <LiveRun
             stream={runs.main}
             target={target}
@@ -240,14 +244,14 @@ export function TestPane({
           )}
         </div>
       ) : (
-        <p className="text-[12.5px] text-fg-muted">
+        <p className="flex-1 p-4 text-[13px] text-fg-muted">
           {hasCurrent || draft
             ? `Send a message to ${runningDraft ? draftLabel.toLowerCase() : currentLabel}.`
             : "Save a draft to test it."}
         </p>
       )}
       <form
-        className="flex items-end gap-2"
+        className="m-3 flex items-end gap-2 rounded-card border border-border-input bg-surface py-2 pr-2 pl-3"
         onSubmit={(event) => {
           event.preventDefault();
           void send();
@@ -255,8 +259,8 @@ export function TestPane({
       >
         <Textarea
           aria-label="Message"
-          rows={2}
-          className="flex-1"
+          rows={1}
+          className="[field-sizing:content] max-h-40 min-h-8 flex-1 resize-none border-0 bg-transparent px-0 py-1.5 font-sans text-[13px]"
           placeholder={`Message ${runningDraft ? draftLabel.toLowerCase() : currentLabel}…`}
           value={message}
           onChange={(event) => {
@@ -271,7 +275,7 @@ export function TestPane({
         />
         <Button
           type="submit"
-          variant="primary"
+          variant="secondary"
           size="32"
           aria-label="Send"
           disabled={!message.trim() || (!hasCurrent && !canDraft)}

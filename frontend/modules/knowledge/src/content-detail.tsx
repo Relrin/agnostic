@@ -74,7 +74,7 @@ export function ContentDetail({
     >
       <SheetContent className="w-[min(480px,100%)] overflow-y-auto">
         <div className="flex flex-col gap-1 pr-8">
-          <SheetTitle className="font-mono text-[15px] font-semibold break-all">
+          <SheetTitle className="font-mono text-[15px] font-medium break-all">
             {row.name ?? row.id}
           </SheetTitle>
           <SheetDescription className="text-[12.5px] text-fg-muted">

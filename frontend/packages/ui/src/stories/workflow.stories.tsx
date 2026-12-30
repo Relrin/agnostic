@@ -1,6 +1,6 @@
 // Workflow builder building blocks with the ticket router's steps: component nodes of every primitive and run
-// status, group frames, the input and output nodes, a sticky note, the port legend, branch labels, the insert
-// button and palette items.
+// status (frozen included), group frames, the input and output nodes, a sticky note, the port legend, branch labels,
+// the insert button, palette items, and the Steps view's cards and Start / End pills.
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { useState } from "react";
 
@@ -8,10 +8,12 @@ import {
   BranchLabel,
   FlowIoNode,
   FlowNodeFrame,
+  FlowPill,
   GroupFrame,
   InsertButton,
   PaletteItem,
   PortLegend,
+  StepCard,
   StickyNote,
   portDotStyle,
   type FlowRow,
@@ -215,5 +217,55 @@ export const Palette: Story = {
         onDragStart={() => undefined}
       />
     </div>
+  ),
+};
+
+export const StepsView: Story = {
+  render: () => (
+    <div className="flex flex-col items-center gap-3">
+      <FlowPill>Start</FlowPill>
+      <StepCard type="Step" executor="agent" title="Classify ticket" detail="support-triage" frozen />
+      <InsertButton onInsert={() => undefined} />
+      <StepCard
+        type="Router"
+        title="Route by category"
+        detail='input.contains("refund") || …'
+        selected
+        width={300}
+      />
+      <div className="flex gap-4">
+        <StepCard
+          type="Step"
+          executor="agent"
+          title="Billing"
+          detail="billing-agent"
+          status="running"
+          width={192}
+        />
+        <StepCard type="Step" executor="team" title="Escalate" detail="escalation-team" width={192} />
+        <StepCard
+          type="Step"
+          executor="function"
+          title="Send reply"
+          detail="send_reply"
+          status="done"
+          time="0.4 s"
+          width={192}
+        />
+      </div>
+      <FlowPill>End</FlowPill>
+    </div>
+  ),
+};
+
+export const FrozenNode: Story = {
+  render: () => (
+    <FlowNodeFrame
+      type="Step"
+      executor="agent"
+      title="Classify ticket"
+      rows={[{ kind: "desc", text: "support-triage · v3" }]}
+      frozen
+    />
   ),
 };

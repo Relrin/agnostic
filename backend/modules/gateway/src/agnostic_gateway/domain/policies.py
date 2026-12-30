@@ -211,6 +211,12 @@ DEFAULT_POLICIES: tuple[RoutePolicy, ...] = (
     _p("POST", "/agnostic/v1/evals/run", "evals:write", audit="full", bucket="run"),
     # Which runs wrote and read a file: joined from tool spans, so it needs both families.
     _p("GET", "/agnostic/v1/files/provenance", "filesystem:read", "traces:read"),
+    # People adding files and folders to an agent filesystem. The decision is enough here: the request body is the
+    # file itself, and the context module records the path and size in its own audit event.
+    _p("POST", "/agnostic/v1/files/write", "filesystem:write", audit="decision"),
+    _p("POST", "/agnostic/v1/files/folders", "filesystem:write", audit="decision"),
+    # A URL and the same-site pages it links to, read into a knowledge base like POST /knowledge/content.
+    _p("POST", "/agnostic/v1/knowledge/crawl", "knowledge:write"),
     # Studio checks: agno's strict load and canonical form of a config, read-only against the live registry.
     _p("POST", "/agnostic/v1/components/validate", "components:read", audit="decision", bucket="read"),
     _p("POST", "/agnostic/v1/components/normalize", "components:read", audit="decision", bucket="read"),

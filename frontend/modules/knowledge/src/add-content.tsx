@@ -1,4 +1,9 @@
-import { contextKnowledgeContentOptions, describeError, type KnowledgeBaseOut } from "@agnostic/api";
+import {
+  contextCrawlUrlMutation,
+  contextKnowledgeContentOptions,
+  describeError,
+  type KnowledgeBaseOut,
+} from "@agnostic/api";
 import { PermissionGate, formatBytes } from "@agnostic/core";
 import {
   Button,
@@ -14,7 +19,7 @@ import {
   cn,
   toast,
 } from "@agnostic/ui";
-import { skipToken, useQuery, useQueryClient } from "@tanstack/react-query";
+import { skipToken, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Folder, Plus, Upload, X } from "lucide-react";
 import { useId, useRef, useState } from "react";
 
@@ -38,16 +43,21 @@ const TABS: readonly { value: Tab; label: string }[] = [
   { value: "remote", label: "Remote" },
 ];
 const AUTO = "auto";
+/** The deepest crawl the control plane accepts; deeper sites should be added as a sitemap. */
+const MAX_LEVELS = 5;
 
 /** "Add content" aside: four sources, then name, metadata, reader and chunker shared by all of them. */
 export function AddContent({
   instance,
   base,
   settings,
+  canCrawl = false,
 }: {
   instance: string;
   base: KnowledgeBaseOut;
   settings: KnowledgeSettings | undefined;
+  /** The instance can follow links from a URL (agnostic-bridge with the website reader). */
+  canCrawl?: boolean;
 }) {
   const ids = useId();
   const client = useQueryClient();
@@ -55,6 +65,8 @@ export function AddContent({
   const [files, setFiles] = useState<File[]>([]);
   const [progress, setProgress] = useState<number | undefined>(undefined);
   const [url, setUrl] = useState("");
+  const [follow, setFollow] = useState(false);
+  const [levels, setLevels] = useState(1);
   const [text, setText] = useState("");
   const [name, setName] = useState("");
   const [metadata, setMetadata] = useState<{ key: string; value: string }[]>([]);
@@ -66,6 +78,13 @@ export function AddContent({
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const fileInput = useRef<HTMLInputElement>(null);
   const ingest = useIngest(instance, base.id);
+  const crawl = useMutation({
+    ...contextCrawlUrlMutation(),
+    onSuccess: async () => {
+      await client.invalidateQueries({ queryKey: CONTENT_KEY });
+      await client.invalidateQueries({ queryKey: BASES_KEY });
+    },
+  });
 
   // Names already in the knowledge base (newest 100): "indexed" remote files and skipped uploads.
   const namesOptions = contextKnowledgeContentOptions({
@@ -115,7 +134,7 @@ export function AddContent({
     (tab === "url" && /^https?:\/\//.test(url.trim())) ||
     (tab === "text" && text.trim().length > 0) ||
     (tab === "remote" && picked.size > 0);
-  const busy = ingest.isPending || progress !== undefined;
+  const busy = ingest.isPending || crawl.isPending || progress !== undefined;
 
   const submit = async () => {
     try {
@@ -134,6 +153,14 @@ export function AddContent({
         await client.invalidateQueries({ queryKey: CONTENT_KEY });
         await client.invalidateQueries({ queryKey: BASES_KEY });
         done(uploadable.length);
+      } else if (tab === "url" && canCrawl && follow) {
+        const { metadata: fields, chunker: chosen, name: title } = common();
+        await crawl.mutateAsync({
+          path: { instance },
+          query: { knowledge_id: base.id },
+          body: { url: url.trim(), levels, name: title || null, metadata: fields, chunker: chosen ?? null },
+        });
+        done(1);
       } else if (tab === "url") {
         done(await ingest.mutateAsync({ kind: "url", url: url.trim(), common: common() }));
       } else if (tab === "text") {
@@ -153,7 +180,7 @@ export function AddContent({
       className="flex min-w-0 flex-[1_1_320px] flex-col border-l border-border-subtle bg-rail lg:max-w-[400px]"
     >
       <header className="flex flex-col gap-3 border-b border-border-subtle px-5 py-4">
-        <h2 className="text-[14px] font-semibold">Add content</h2>
+        <h2 className="text-[14px] font-medium">Add content</h2>
         <SegmentedControl label="Content source" value={tab} onValueChange={setTab} options={TABS} />
       </header>
       <PermissionGate
@@ -182,7 +209,7 @@ export function AddContent({
               >
                 <Upload className="size-5 text-fg-muted" aria-hidden />
                 <span className="text-[13px]">
-                  Drop files or <span className="text-info">browse</span>
+                  Drop files or <span className="text-accent underline underline-offset-2">browse</span>
                 </span>
                 <span className="text-[12px] text-fg-muted">PDF, DOCX, Markdown, CSV, JSON, TXT</span>
               </button>
@@ -241,9 +268,41 @@ export function AddContent({
                   setUrl(event.target.value);
                 }}
               />
-              <span className="text-[12px] text-fg-muted">
-                The website reader follows links on the same site as configured on the instance.
-              </span>
+              {canCrawl ? (
+                <div className="flex flex-wrap items-center gap-2 text-[13px]">
+                  <label className="flex items-center gap-2">
+                    <input
+                      type="checkbox"
+                      checked={follow}
+                      onChange={(event) => {
+                        setFollow(event.target.checked);
+                      }}
+                    />
+                    Follow links on the same site, up to
+                  </label>
+                  <select
+                    aria-label="Levels of links to follow"
+                    className="h-7 cursor-pointer rounded-button border border-border-input bg-surface px-1.5 text-[13px] text-fg disabled:cursor-not-allowed disabled:text-fg-disabled"
+                    disabled={!follow}
+                    value={levels}
+                    onChange={(event) => {
+                      setLevels(Number(event.target.value));
+                    }}
+                  >
+                    {Array.from({ length: MAX_LEVELS }, (_, index) => index + 1).map((value) => (
+                      <option key={value} value={value}>
+                        {value}
+                      </option>
+                    ))}
+                  </select>
+                  <span>{levels === 1 ? "level" : "levels"}</span>
+                </div>
+              ) : (
+                <span className="text-[12px] text-fg-muted">
+                  Reads this page with the instance&apos;s website reader. Following links needs
+                  agnostic-bridge on the instance.
+                </span>
+              )}
             </div>
           )}
           {tab === "text" && (

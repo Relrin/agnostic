@@ -21,6 +21,7 @@ from agnostic_codegen import (
     RegistryConvention,
     RuffResult,
     Transformed,
+    format_and_lint,
     lint,
     snake,
 )
@@ -89,6 +90,15 @@ class SourceCode:
         convention = await self.convention_for(instance.id, component_id)
         parsed = await self.read(principal, instance, kind, code, component_id, convention)
         return SourceView(parsed, await _lint(code, kind, parsed, convention))
+
+    async def format(
+        self, principal: Principal, ref: str, kind: SpecKind, code: str, component_id: str | None = None
+    ) -> RuffResult:
+        """``ruff format`` on code a person asked to tidy, then lint the result. Nothing is stored."""
+        instance = await self._access.instance(principal, ref, READ_SCOPE)
+        convention = await self.convention_for(instance.id, component_id)
+        folder = FOLDERS.get(kind, "agents")
+        return await format_and_lint(code, filename=f"{folder}/component.py", first_party=convention.first_party)
 
     async def convention_for(self, instance_id: str, component_id: str | None) -> RegistryConvention:
         """The bound repository's convention for ``component_id``; the default one otherwise."""

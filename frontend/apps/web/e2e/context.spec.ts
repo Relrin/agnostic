@@ -179,9 +179,9 @@ test("memory: duplicates are flagged and a memory shows the input it came from",
   );
 
   await browser.goto("/i/prod-agentos/memory?user=cus_48213&memory=mem_48213_3");
-  await expect(browser.getByRole("heading", { name: "cus_48213" })).toBeVisible();
+  await expect(browser.getByRole("heading", { level: 1, name: "cus_48213" })).toBeVisible();
   const list = browser.getByRole("list", { name: "Memories" });
-  await expect(list.getByText("likely duplicate")).toHaveCount(2);
+  await expect(list.getByText("Likely duplicate")).toHaveCount(2);
   const editor = browser.getByRole("complementary", { name: "Edit memory" });
   await expect(editor.getByText(/My card was charged twice for order #4471/)).toBeVisible();
   await expect(editor.getByRole("link", { name: "sess_9c41e2" })).toBeVisible();
@@ -191,6 +191,7 @@ test("memory: duplicates are flagged and a memory shows the input it came from",
   await expect(browser.getByRole("region", { name: "Optimization preview" })).toContainText(
     "Preview: 8 → 4 memories",
   );
+  await expect(browser.getByRole("button", { name: "Apply merges" })).toBeVisible();
   await shoot(browser, "memory-optimize");
 });
 
@@ -401,7 +402,7 @@ test("knowledge: content statuses, readers and a test retrieval", async ({ page:
   );
 
   await browser.goto("/i/prod-agentos/knowledge");
-  await expect(browser.getByRole("heading", { name: "help_center" })).toBeVisible();
+  await expect(browser.getByRole("heading", { level: 1, name: "help_center" })).toBeVisible();
   const table = browser.getByRole("table", { name: "Content" });
   await expect(table.getByText("Reader error: file is password-protected")).toBeVisible();
   await expect(browser.getByRole("button", { name: "1 failed" })).toBeVisible();
@@ -482,11 +483,11 @@ test("learnings: a readable profile and the guarded per-user deletion", async ({
   );
 
   await browser.goto("/i/prod-agentos/learnings");
-  const record = browser.getByRole("region", { name: "Record" });
+  const record = browser.getByRole("region", { name: "Learning" });
   await expect(record.getByRole("heading", { name: "user_profile_cus_48213" })).toBeVisible();
-  await expect(record.getByText("Preferred channel")).toBeVisible();
+  await expect(record.getByRole("region", { name: "Content" }).getByText("Preferred channel")).toBeVisible();
   const deletion = browser.getByRole("region", { name: "Delete learnings for cus_48213" });
-  await expect(deletion.getByRole("button", { name: "Delete all" })).toBeDisabled();
+  await expect(deletion.getByRole("button", { name: "Delete learnings" })).toBeDisabled();
   await shoot(browser, "learnings");
 });
 
@@ -614,7 +615,7 @@ test("files: the daily brief, its preview and where it came from", async ({ page
   await browser.goto(
     "/i/prod-agentos/files?dir=reports%2Fdaily-brief&file=reports%2Fdaily-brief%2F2026-10-30.md",
   );
-  await expect(browser.getByText("2.1 GB of 20.0 GB")).toBeVisible();
+  await expect(browser.getByText("2.1 GB of 20.0 GB used")).toBeVisible();
   const preview = browser.getByRole("complementary", { name: "File preview" });
   await expect(preview.getByRole("heading", { name: "Daily brief: Thu 30 Oct 2026" })).toBeVisible();
   const origin = preview.getByRole("region", { name: "Where this came from" });

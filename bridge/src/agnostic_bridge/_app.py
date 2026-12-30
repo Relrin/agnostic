@@ -41,8 +41,10 @@ from agnostic_bridge._cel import EVALUATE_CEL_PATH, add_cel_routes
 from agnostic_bridge._components import NORMALIZE_PATH, VALIDATE_PATH, add_component_routes
 from agnostic_bridge._evals import RUN_EVAL_PATH, add_eval_routes
 from agnostic_bridge._events import EVENTS_PATH, add_event_routes
+from agnostic_bridge._file_writes import FOLDERS_PATH, WRITE_PATH, add_file_write_routes
 from agnostic_bridge._files import PROVENANCE_PATH, add_file_routes
 from agnostic_bridge._introspect import INTROSPECT_COMPONENTS_PATH, REGISTRY_SOURCE_PATH, add_introspect_routes
+from agnostic_bridge._knowledge import CRAWL_PATH, add_knowledge_routes
 from agnostic_bridge._reasoning import REASONING_PATH, add_reasoning_hooks, add_reasoning_routes
 from agnostic_bridge._workers import WORKERS_PATH, add_worker_routes
 from agnostic_bridge.coding._callback import CallbackMiddleware
@@ -62,6 +64,9 @@ SCOPE_MAPPINGS: dict[str, list[str]] = {
     f"GET {CAPABILITIES_PATH}": ["config:read"],
     f"POST {BRIDGE_PREFIX}{RUN_EVAL_PATH}": ["evals:write"],
     f"GET {BRIDGE_PREFIX}{PROVENANCE_PATH}": ["filesystem:read", "traces:read"],
+    f"POST {BRIDGE_PREFIX}{WRITE_PATH}": ["filesystem:write"],
+    f"POST {BRIDGE_PREFIX}{FOLDERS_PATH}": ["filesystem:write"],
+    f"POST {BRIDGE_PREFIX}{CRAWL_PATH}": ["knowledge:write"],
     # Admin, as AgentOS gates its /queue operator routes: worker and queue internals are a cross-tenant surface.
     f"GET {BRIDGE_PREFIX}{WORKERS_PATH}": ["agent_os:admin"],
     f"GET {BRIDGE_PREFIX}{EVENTS_PATH}": ["approvals:read", "schedules:read"],
@@ -112,6 +117,8 @@ def create_router(
 
     add_eval_routes(router, agent_os)
     add_file_routes(router, agent_os)
+    add_file_write_routes(router, agent_os)
+    add_knowledge_routes(router, agent_os)
     add_artifact_routes(router, agent_os)
     add_worker_routes(router, agent_os, replica)
     add_event_routes(router, agent_os)

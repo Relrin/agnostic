@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- File writes: `POST /files/write` creates (or, with `overwrite`, replaces) a text file in the filesystem a namespace
+  names, and `POST /files/folders` starts a folder (an empty `.keep` inside it). Both need `filesystem:write`; the
+  store's size caps and agno's path rules apply.
+
+- Knowledge crawl: `POST /knowledge/crawl` adds a web page and the same-site pages it links to, `levels` deep and at
+  most `max_pages` pages, processed like AgentOS's own URL ingest. Needs `knowledge:write` and beautifulsoup4.
+
 - Reasoning effort: a run's `reasoning_effort` (`off` … `max`) is translated for the model's provider (OpenAI, Azure
   OpenAI, xAI, Claude, Gemini, or a profile added with `register_reasoning_profile`) and applied to a copy of the model
   for that run. `install()` adds the pre-hook to code-defined agents and teams; coding agents apply it to their model

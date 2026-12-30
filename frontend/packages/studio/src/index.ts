@@ -45,7 +45,8 @@ export {
   type SaveState,
   type Section,
 } from "./document";
-export { DraftChip, FAMILY_LABEL, StudioEditor, unpublished, type Layout } from "./editor";
+export { DraftStatus, FAMILY_LABEL, StudioEditor, unpublished, type EditorPane, type Layout } from "./editor";
+export { ExplainConfig, ExplainConfigDialog, useCanExplain } from "./explain-config";
 export { RenameComponentDialog, type RenameTarget } from "./rename";
 export { ConfigForm, FieldControl, RawConfigEditor, fieldId, type FormContext } from "./form";
 export {

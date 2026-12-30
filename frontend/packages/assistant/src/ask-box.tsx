@@ -2,7 +2,7 @@
 // and a hint that says which data answers use.
 import { describeError, type AcceptedOut } from "@agnostic/api";
 import { formatBytes } from "@agnostic/core";
-import { Button, Kbd, cn } from "@agnostic/ui";
+import { Button, InfoTip, Kbd, cn } from "@agnostic/ui";
 import { ArrowUp, Paperclip, X } from "lucide-react";
 import { useId, useRef, useState, type KeyboardEvent, type SyntheticEvent } from "react";
 
@@ -24,6 +24,8 @@ export function AskBox({
   placeholder = "Why did daily-brief fail last night?",
   initial = "",
   onAsked,
+  info = false,
+  className,
 }: {
   instance: string;
   suggestions?: readonly string[];
@@ -35,6 +37,9 @@ export function AskBox({
   placeholder?: string;
   initial?: string;
   onAsked: (accepted: AcceptedOut, question: string) => void;
+  /** The Tab hint and grounding note move behind an (i) beside the label instead of a line under the box. */
+  info?: boolean;
+  className?: string;
 }) {
   const id = useId();
   const fileInput = useRef<HTMLInputElement>(null);
@@ -43,6 +48,12 @@ export function AskBox({
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string>();
   const rest = completion(text, suggestions);
+  const hint = (
+    <>
+      Press <Kbd>Tab</Kbd> to use the suggestion · {GROUNDING}
+      {notice ? ` · ${notice}` : ""}
+    </>
+  );
 
   const submit = async (event?: SyntheticEvent) => {
     event?.preventDefault();
@@ -72,11 +83,20 @@ export function AskBox({
   return (
     <form
       onSubmit={(event) => void submit(event)}
-      className="mx-auto flex w-full max-w-[860px] flex-col gap-2 rounded-[14px] border border-border-strong bg-inset px-4 py-3"
+      className={cn(
+        "mx-auto flex w-full max-w-[860px] flex-col gap-2 rounded-[14px] border border-border-strong bg-inset px-4 py-3",
+        className,
+      )}
     >
-      <label htmlFor={id} className="text-[12px] text-fg-muted">
-        {label}
-      </label>
+      <div className="flex items-center gap-2">
+        <label
+          htmlFor={id}
+          className={cn(info ? "text-[14px] font-medium text-fg" : "text-[12px] text-fg-muted")}
+        >
+          {label}
+        </label>
+        {info && <InfoTip label={`About ${label}`}>{hint}</InfoTip>}
+      </div>
       <div className="flex items-center gap-2">
         <div className="relative min-w-0 flex-1">
           <div
@@ -160,10 +180,7 @@ export function AskBox({
           {error}
         </p>
       )}
-      <p className={cn("text-[11.5px] text-fg-muted")}>
-        <Kbd>Tab</Kbd> to use suggestion · {GROUNDING}
-        {notice ? ` · ${notice}` : ""}
-      </p>
+      {!info && <p className="text-[11.5px] text-fg-muted">{hint}</p>}
     </form>
   );
 }

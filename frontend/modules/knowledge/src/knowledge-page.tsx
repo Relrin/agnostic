@@ -6,21 +6,23 @@ import {
 } from "@agnostic/api";
 import { formatBytes, formatCount, formatRelative } from "@agnostic/core";
 import {
+  Badge,
   Button,
-  Card,
   DataTable,
   EmptyState,
   ErrorState,
+  InfoTip,
   Input,
   LoadingRows,
+  NativeSelect,
+  PageActions,
+  PageIntro,
   Pager,
-  SegmentedControl,
   Select,
   SelectContent,
   SelectItem,
   SelectTrigger,
   SelectValue,
-  cn,
   type Column,
 } from "@agnostic/ui";
 import { skipToken, useQuery } from "@tanstack/react-query";
@@ -41,13 +43,32 @@ type Filters = {
   content?: string | undefined;
 };
 const PAGE_SIZE = 20;
-const COMPLETED = { dot: "bg-accent", text: "text-fg", label: "Completed" };
-const STATUS_TONE: Record<string, { dot: string; text: string; label: string }> = {
-  completed: COMPLETED,
-  processing: { dot: "bg-info", text: "text-info", label: "Processing" },
-  partial: { dot: "bg-warning", text: "text-warning", label: "Partial" },
-  failed: { dot: "bg-danger", text: "text-danger", label: "Failed" },
+/** Completed is the normal state, so it stays plain text; anything that needs a look gets a chip. */
+const STATUS_TONE: Record<string, { tone?: "success" | "warning" | "danger"; label: string }> = {
+  completed: { label: "Completed" },
+  processing: { tone: "success", label: "Processing" },
+  partial: { tone: "warning", label: "Partial" },
+  failed: { tone: "danger", label: "Failed" },
 };
+
+function StatusLabel({ status }: { status: string | null | undefined }) {
+  const tone = STATUS_TONE[status ?? "completed"] ?? { label: status ?? "Completed" };
+  return tone.tone ? (
+    <Badge tone={tone.tone}>{tone.label}</Badge>
+  ) : (
+    <span className="text-fg">{tone.label}</span>
+  );
+}
+
+/** Cosine similarity from the vector store, or the reranker's score when the store gives none. */
+export function chunkScore(item: {
+  reranking_score?: number | null;
+  meta_data?: Record<string, unknown> | null;
+}): number | undefined {
+  const similarity = item.meta_data?.similarity_score;
+  if (typeof similarity === "number" && Number.isFinite(similarity)) return similarity;
+  return item.reranking_score ?? undefined;
+}
 
 function readFilters(search: Record<string, unknown>): Filters {
   const text = (key: string) => (typeof search[key] === "string" && search[key] ? search[key] : undefined);
@@ -88,7 +109,7 @@ function columns(): Column<ContentRow>[] {
       header: "Name",
       cell: (row) => (
         <div className="flex min-w-0 flex-col">
-          <span className="truncate font-mono text-[12.5px] text-info">{row.name ?? row.id}</span>
+          <span className="truncate font-mono text-[13px] text-fg">{row.name ?? row.id}</span>
           {row.description && <span className="truncate text-[12px] text-fg-muted">{row.description}</span>}
         </div>
       ),
@@ -98,18 +119,12 @@ function columns(): Column<ContentRow>[] {
     {
       id: "status",
       header: "Status",
-      cell: (row) => {
-        const tone = STATUS_TONE[row.status ?? "completed"] ?? COMPLETED;
-        return (
-          <div className="flex flex-col">
-            <span className={cn("inline-flex items-center gap-1.5", tone.text)}>
-              <span aria-hidden className={cn("size-[7px] rounded-full", tone.dot)} />
-              {tone.label}
-            </span>
-            {row.status_message && <span className="text-[12px] text-fg-muted">{row.status_message}</span>}
-          </div>
-        );
-      },
+      cell: (row) => (
+        <div className="flex flex-col items-start gap-0.5">
+          <StatusLabel status={row.status} />
+          {row.status_message && <span className="text-[12px] text-fg-muted">{row.status_message}</span>}
+        </div>
+      ),
     },
     {
       id: "metadata",
@@ -176,7 +191,15 @@ export function KnowledgePage() {
     );
   }
   return (
-    <KnowledgeBaseView key={base.id} instance={instance} base={base} bases={list} filters={filters} go={go} />
+    <KnowledgeBaseView
+      key={base.id}
+      instance={instance}
+      base={base}
+      bases={list}
+      canCrawl={bases.data.crawl ?? false}
+      filters={filters}
+      go={go}
+    />
   );
 }
 
@@ -184,12 +207,14 @@ function KnowledgeBaseView({
   instance,
   base,
   bases,
+  canCrawl,
   filters,
   go,
 }: {
   instance: string;
   base: KnowledgeBaseOut;
   bases: KnowledgeBaseOut[];
+  canCrawl: boolean;
   filters: Filters;
   go: (next: Partial<Filters>) => void;
 }) {
@@ -227,14 +252,20 @@ function KnowledgeBaseView({
 
   return (
     <div className="flex h-full min-h-0 flex-wrap">
-      <section className="flex min-w-0 flex-[3_1_560px] flex-col gap-5 overflow-y-auto px-6 pt-5 pb-8">
-        {bases.length > 1 && (
-          <SegmentedControl
-            label="Knowledge base"
+      <section className="flex min-w-0 flex-[3_1_560px] flex-col gap-5 overflow-y-auto p-6">
+        <PageActions>
+          <label htmlFor="knowledge-base" className="text-[13px] text-fg-muted">
+            Knowledge base
+          </label>
+          {/* Always shown, so the base being read is named even when the instance has only one. */}
+          <NativeSelect
+            id="knowledge-base"
+            className="w-52 font-mono"
             value={base.id}
-            onValueChange={(value) => {
+            disabled={bases.length < 2}
+            onChange={(event) => {
               go({
-                kb: value,
+                kb: event.target.value,
                 page: 1,
                 content: undefined,
                 status: undefined,
@@ -242,54 +273,56 @@ function KnowledgeBaseView({
                 q: undefined,
               });
             }}
-            options={bases.map((item) => ({
-              value: item.id,
-              label: (
-                <span className="font-mono text-[12px]">
-                  {item.name} <span className="text-fg-muted">{formatCount(item.entries)}</span>
-                </span>
-              ),
-            }))}
-          />
-        )}
+          >
+            {bases.map((item) => (
+              <option key={item.id} value={item.id}>
+                {item.name} ({formatCount(item.entries)})
+              </option>
+            ))}
+          </NativeSelect>
+        </PageActions>
 
-        <div className="flex flex-wrap items-start justify-between gap-4">
-          <div className="flex min-w-0 flex-col gap-1">
-            <h1 className="font-mono text-[22px] font-semibold">{base.name}</h1>
-            <p className="text-[13px] text-fg-secondary">
-              {formatCount(base.entries)} content entries
-              {base.vector_dbs.length > 0 && ` · ${base.vector_dbs.map((db) => db.name ?? db.id).join(", ")}`}
-              {" · "}
-              <code className="font-mono text-[12px]">
+        <PageIntro
+          title={<span className="font-mono">{base.name}</span>}
+          infoLabel={`About ${base.name}`}
+          info={
+            <span className="flex flex-col gap-1">
+              {base.description && <span>{base.description}</span>}
+              <span>
+                {formatCount(base.entries)} content entries
+                {base.vector_dbs.length > 0 &&
+                  ` · ${base.vector_dbs.map((db) => db.name ?? db.id).join(", ")}`}
+              </span>
+              <span className="font-mono text-[12px]">
                 {base.db_id}.{base.table}
-              </code>
-            </p>
-            {base.description && <p className="text-[12.5px] text-fg-muted">{base.description}</p>}
-          </div>
-          <div className="flex flex-col items-end gap-1.5">
-            <span className="text-[12px] text-fg-muted">Used by</span>
-            <div className="flex flex-wrap justify-end gap-1.5">
+              </span>
+            </span>
+          }
+          meta={
+            <span className="flex flex-wrap items-baseline gap-x-1">
+              <span>Used by</span>
               {base.used_by === null ? (
-                <span className="text-[12px] text-fg-muted">Needs agents:read</span>
+                <span className="text-fg-muted">agents you can&apos;t see (needs agents:read)</span>
               ) : base.used_by.length === 0 ? (
-                <span className="text-[12px] text-fg-muted">No agent reads it</span>
+                <span className="text-fg-muted">no agent yet</span>
               ) : (
-                base.used_by.map((reader) => (
-                  <Link
-                    key={`${reader.kind}:${reader.id}`}
-                    to={`/i/${encodeURIComponent(instance)}/sessions`}
-                    search={{ component: reader.id }}
-                    title={`Sessions of ${reader.name}`}
-                    className="inline-flex h-6 items-center gap-1.5 rounded-control border border-border px-2 font-mono text-[11.5px] text-fg-secondary hover:text-fg"
-                  >
-                    <span aria-hidden className="size-1.5 rounded-[2px] bg-[#7DA6FF]" />
-                    {reader.id}
-                  </Link>
+                base.used_by.map((reader, index, all) => (
+                  <span key={`${reader.kind}:${reader.id}`}>
+                    <Link
+                      to={`/i/${encodeURIComponent(instance)}/sessions`}
+                      search={{ component: reader.id }}
+                      title={`Sessions of ${reader.name}`}
+                      className="font-mono text-fg underline decoration-border-strong underline-offset-2 hover:decoration-fg"
+                    >
+                      {reader.id}
+                    </Link>
+                    {index < all.length - 1 ? "," : ""}
+                  </span>
                 ))
               )}
-            </div>
-          </div>
-        </div>
+            </span>
+          }
+        />
 
         <div className="flex flex-wrap items-center gap-2">
           <div className="relative w-full max-w-[320px]">
@@ -361,7 +394,7 @@ function KnowledgeBaseView({
             {(counts?.by_status.processing ?? 0) > 0 && (
               <button
                 type="button"
-                className="cursor-pointer text-info hover:underline"
+                className="cursor-pointer text-accent hover:underline"
                 onClick={() => {
                   go({ status: "processing", page: 1 });
                 }}
@@ -426,7 +459,7 @@ function KnowledgeBaseView({
         <TestRetrieval instance={instance} kb={base.id} searchTypes={searchTypes} />
       </section>
 
-      <AddContent instance={instance} base={base} settings={settings.data} />
+      <AddContent instance={instance} base={base} settings={settings.data} canCrawl={canCrawl} />
 
       {selected && (
         <ContentDetail
@@ -465,14 +498,17 @@ function TestRetrieval({
   );
 
   return (
-    <Card
-      title="Test retrieval"
-      meta={
-        <span>
-          Runs the same search agents use · <code className="font-mono">POST /knowledge/search</code>
-        </span>
-      }
-    >
+    <section aria-labelledby="test-retrieval" className="flex flex-col gap-3">
+      <div className="flex items-center gap-2">
+        <h2 id="test-retrieval" className="text-[16px] font-medium">
+          Test retrieval
+        </h2>
+        <InfoTip label="About test retrieval">
+          Runs the same search agents use (<code className="font-mono">POST /knowledge/search</code>). Each
+          chunk shows its similarity to the query, 0 to 1; the reranker&apos;s score is shown when the vector
+          store gives none.
+        </InfoTip>
+      </div>
       <form
         className="flex flex-wrap items-center gap-2"
         onSubmit={(event) => {
@@ -552,7 +588,7 @@ function TestRetrieval({
             </SelectContent>
           </Select>
         )}
-        <Button type="submit" variant="primary" size="32" disabled={!text.trim() || retrieval.isPending}>
+        <Button type="submit" variant="secondary" size="32" disabled={!text.trim() || retrieval.isPending}>
           {retrieval.isPending ? "Searching…" : "Search"}
         </Button>
       </form>
@@ -566,12 +602,17 @@ function TestRetrieval({
           ) : (
             <ol aria-label="Top chunks" className="flex flex-col divide-y divide-border-subtle">
               {result.results.map((item, index) => {
-                const score = item.reranking_score ?? undefined;
+                const score = chunkScore(item);
                 return (
                   <li key={item.id ?? index} className="flex gap-4 py-3">
                     <div className="flex w-12 shrink-0 flex-col gap-1">
-                      <span className="font-mono text-[13px] font-semibold">
-                        {score === undefined ? `#${String(index + 1)}` : score.toFixed(2)}
+                      <span
+                        className="font-mono text-[13px] font-medium"
+                        title={
+                          score === undefined ? "The search returned no score" : "Similarity to the query"
+                        }
+                      >
+                        {score === undefined ? "—" : score.toFixed(2)}
                       </span>
                       {score !== undefined && (
                         <span className="h-1 w-10 rounded-full bg-surface-hover">
@@ -585,7 +626,7 @@ function TestRetrieval({
                     <div className="flex min-w-0 flex-col gap-1">
                       <p className="text-[13px] text-fg">{item.content}</p>
                       <span className="font-mono text-[11.5px] text-fg-muted">
-                        {item.name ?? item.content_origin ?? item.content_id ?? "—"}
+                        #{index + 1} · {item.name ?? item.content_origin ?? item.content_id ?? "—"}
                         {typeof item.meta_data?.chunk === "number"
                           ? ` · chunk ${String(item.meta_data.chunk)}`
                           : ""}
@@ -602,6 +643,6 @@ function TestRetrieval({
           </p>
         </>
       )}
-    </Card>
+    </section>
   );
 }

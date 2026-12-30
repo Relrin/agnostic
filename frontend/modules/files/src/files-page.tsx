@@ -8,9 +8,18 @@ import {
   useInstances,
 } from "@agnostic/core";
 import {
+  Badge,
   Button,
   Callout,
   DataTable,
+  DetailAside,
+  Dialog,
+  DialogClose,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
   EmptyState,
   ErrorState,
   Input,
@@ -18,12 +27,10 @@ import {
   KeyValueList,
   LoadingRows,
   MarkdownView,
+  NativeSelect,
+  PageActions,
+  PageIntro,
   SegmentedControl,
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
   Skeleton,
   cn,
   toast,
@@ -31,18 +38,22 @@ import {
 } from "@agnostic/ui";
 import { skipToken, useQuery } from "@tanstack/react-query";
 import { Link, useNavigate, useParams, useSearch } from "@tanstack/react-router";
-import { ChevronRight, Download, FileText, Folder, Lock, Search } from "lucide-react";
-import { useDeferredValue, useState } from "react";
+import { ChevronRight, Download, FolderPlus, Search, Upload } from "lucide-react";
+import { useDeferredValue, useRef, useState } from "react";
 
 import {
   accessSentence,
   baseName,
   extension,
+  joinPath,
   parseCsv,
   useContent,
   useEntries,
+  useFileWrites,
   useNamespaces,
   useSearchFiles,
+  useWriteSupport,
+  visible,
   type Entry,
   type Namespace,
 } from "./files-api";
@@ -133,24 +144,26 @@ function Workspace({
   const deferred = useDeferredValue(text.trim());
   const found = useSearchFiles(instance, ns, filters.dir, deferred);
   const usage = root.data?.usage;
-  const share = usage && usage.bytes_limit > 0 ? usage.total_bytes / usage.bytes_limit : 0;
 
-  const entries: Entry[] = deferred
-    ? (found.data?.entries ?? []).map((item) => ({
-        path: item.path,
-        type: "file",
-        size_bytes: item.size_bytes,
-        user_id: item.user_id ?? null,
-      }))
-    : (listing.data?.entries ?? []);
+  const entries: Entry[] = (
+    deferred
+      ? (found.data?.entries ?? []).map((item) => ({
+          path: item.path,
+          type: "file" as const,
+          size_bytes: item.size_bytes,
+          user_id: item.user_id ?? null,
+        }))
+      : (listing.data?.entries ?? [])
+  ).filter(visible);
   const files = entries.filter((entry) => entry.type === "file");
   const folders = entries.filter((entry) => entry.type === "directory");
+  // The first file opens by default, so the preview beside the list is never empty.
   const selected =
     files.find((entry) => entry.path === filters.file && (entry.user_id ?? undefined) === filters.owner) ??
-    (filters.file
-      ? { path: filters.file, type: "file" as const, user_id: filters.owner ?? null }
-      : undefined);
+    (filters.file ? { path: filters.file, type: "file" as const, user_id: filters.owner ?? null } : files[0]);
   const { writers, readers } = accessSentence(namespace);
+  const parts = filters.dir.split("/").filter(Boolean);
+  const folderName = parts.at(-1) ?? ns;
 
   const columns: Column<Entry>[] = [
     {
@@ -158,26 +171,27 @@ function Workspace({
       header: "Name",
       cell: (entry) => (
         <span className="flex min-w-0 items-center gap-2">
-          {entry.type === "directory" ? (
-            <Folder className="size-4 shrink-0 text-fg-muted" aria-hidden />
-          ) : (
-            <FileText className="size-4 shrink-0 text-fg-muted" aria-hidden />
-          )}
-          <span className="truncate font-mono text-[12.5px]">{baseName(entry.path)}</span>
+          <span className="truncate font-mono text-[13px] text-fg">
+            {baseName(entry.path)}
+            {entry.type === "directory" ? "/" : ""}
+          </span>
+          {entry.type === "file" && <PartialChip instance={instance} namespace={ns} path={entry.path} />}
         </span>
       ),
+    },
+    {
+      id: "modified",
+      header: "Modified",
+      className: "whitespace-nowrap",
+      cell: (entry) => <span className="text-fg-muted">{formatWhen(entry.updated_at)}</span>,
     },
     {
       id: "size",
       header: "Size",
       align: "right",
+      className: "whitespace-nowrap",
       cell: (entry) =>
         entry.size_bytes === null || entry.size_bytes === undefined ? "—" : formatBytes(entry.size_bytes),
-    },
-    {
-      id: "modified",
-      header: "Modified",
-      cell: (entry) => <span className="text-fg-muted">{formatWhen(entry.updated_at)}</span>,
     },
     ...(namespace.user_isolation
       ? [
@@ -194,62 +208,39 @@ function Workspace({
 
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border-subtle px-6 py-3">
-        <div className="flex items-center gap-2">
-          {namespaces.length > 1 ? (
-            <Select
-              value={ns}
-              onValueChange={(value) => {
-                go({ ns: value, dir: "", file: undefined, owner: undefined });
-              }}
-            >
-              <SelectTrigger aria-label="File system" className="h-8 w-60 font-mono text-[12px]">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {namespaces.map((item) => (
-                  <SelectItem key={item.namespace} value={item.namespace}>
-                    {item.namespace}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          ) : (
-            <span className="font-mono text-[13px]">{ns}</span>
-          )}
-          <span className="text-[12px] text-fg-muted">
-            {namespace.backend_type}
-            {namespace.table_name ? ` · ${namespace.table_name}` : ""}
-          </span>
-        </div>
-        {usage && (
-          <div className="flex w-64 flex-col gap-1" aria-label="Volume">
-            <span className="flex justify-between text-[12px] text-fg-secondary">
-              <span>
-                Volume <code className="font-mono">{ns}</code>
-              </span>
-              <span>
-                {formatBytes(usage.total_bytes)} of {formatBytes(usage.bytes_limit)}
-              </span>
-            </span>
-            <span className="h-1 w-full rounded-full bg-track">
-              <span
-                className="block h-1 rounded-full bg-accent"
-                style={{ width: `${String(Math.min(share, 1) * 100)}%` }}
-              />
-            </span>
-          </div>
+      <PageActions side="start">
+        {namespaces.length > 1 && (
+          <NativeSelect
+            aria-label="File system"
+            className="w-48 font-mono"
+            value={ns}
+            onChange={(event) => {
+              go({ ns: event.target.value, dir: "", file: undefined, owner: undefined });
+            }}
+          >
+            {namespaces.map((item) => (
+              <option key={item.namespace} value={item.namespace}>
+                {item.namespace}
+              </option>
+            ))}
+          </NativeSelect>
         )}
-      </div>
+        {usage && (
+          <span
+            className="text-[13px] whitespace-nowrap text-fg-muted"
+            title={`${formatCount(usage.file_count)} files`}
+          >
+            {formatBytes(usage.total_bytes)} of {formatBytes(usage.bytes_limit)} used
+          </span>
+        )}
+      </PageActions>
+      <WriteActions instance={instance} namespace={ns} directory={filters.dir} />
 
       <div className="flex min-h-0 flex-1 flex-wrap">
         <nav
           aria-label="Folders"
-          className="flex min-w-0 flex-[1_1_210px] flex-col gap-2 overflow-y-auto border-r border-border-subtle px-3 pt-4 pb-6 lg:max-w-[250px]"
+          className="flex min-w-0 flex-[1_1_210px] flex-col gap-0.5 overflow-y-auto border-r border-border-subtle px-3 py-6 lg:max-w-[250px]"
         >
-          <p className="px-1 text-[12px] text-fg-muted">
-            Read and written by agent file tools on {info?.display_name ?? instance}.
-          </p>
           <TreeNode
             instance={instance}
             namespace={ns}
@@ -263,46 +254,58 @@ function Workspace({
           />
         </nav>
 
-        <section className="flex min-w-0 flex-[2_1_420px] flex-col gap-4 overflow-y-auto px-6 pt-4 pb-8">
-          <h1 className="flex flex-wrap items-center gap-1 font-mono text-[15px]">
-            {["", ...filters.dir.split("/").filter(Boolean)].map((part, index, parts) => {
-              const target = parts.slice(1, index + 1).join("/");
-              const last = index === parts.length - 1;
-              return (
-                <span key={target || "root"} className="flex items-center gap-1">
-                  {index > 0 && <span className="text-fg-faint">/</span>}
-                  {last ? (
-                    <span className="font-semibold">{part || ns}</span>
-                  ) : (
-                    <button
-                      type="button"
-                      className="cursor-pointer text-fg-secondary hover:text-fg"
-                      onClick={() => {
-                        go({ dir: target, file: undefined, owner: undefined });
-                      }}
-                    >
-                      {part || ns}
-                    </button>
-                  )}
+        <section className="flex min-w-0 flex-[2_1_420px] flex-col gap-4 overflow-y-auto p-6">
+          <PageIntro
+            title={<span className="font-mono">{folderName}</span>}
+            infoLabel="Who can use this folder"
+            info={
+              <>
+                {writers.length > 0
+                  ? `${writers.join(", ")} write${writers.length === 1 ? "s" : ""} here`
+                  : "No agent writes here"}
+                {readers.length > 0 ? `; ${readers.join(", ")} can only read` : ""}.{" "}
+                {namespace.user_isolation ? "Each user's files are kept apart. " : ""}
+                Anyone with <code className="font-mono">filesystem:read</code> on{" "}
+                {info?.display_name ?? instance} can browse and download;{" "}
+                <code className="font-mono">filesystem:write</code> also lets you upload files and create
+                folders.
+              </>
+            }
+            meta={
+              parts.length > 0 ? (
+                <nav
+                  aria-label="Folder path"
+                  className="flex flex-wrap items-center gap-1 font-mono text-[12px]"
+                >
+                  {["", ...parts].slice(0, -1).map((part, index) => {
+                    const target = parts.slice(0, index).join("/");
+                    return (
+                      <span key={target || "root"} className="flex items-center gap-1">
+                        <button
+                          type="button"
+                          className="cursor-pointer text-fg-secondary hover:text-fg"
+                          onClick={() => {
+                            go({ dir: target, file: undefined, owner: undefined });
+                          }}
+                        >
+                          {part || ns}
+                        </button>
+                        <span className="text-fg-faint">/</span>
+                      </span>
+                    );
+                  })}
+                  <span aria-current="page" className="text-fg-muted">
+                    {folderName}
+                  </span>
+                </nav>
+              ) : (
+                <span className="text-fg-muted">
+                  {namespace.backend_type}
+                  {namespace.table_name ? ` · ${namespace.table_name}` : ""}
                 </span>
-              );
-            })}
-          </h1>
-
-          <div className="flex gap-2 rounded-tile border border-border px-3 py-2.5 text-[12.5px] text-fg-secondary">
-            <Lock className="mt-0.5 size-3.5 shrink-0 text-fg-muted" aria-hidden />
-            <p>
-              <strong className="text-fg">Folder access.</strong>{" "}
-              {writers.length > 0
-                ? `${writers.join(", ")} write${writers.length === 1 ? "s" : ""} here`
-                : "No agent writes here"}
-              {readers.length > 0 ? `; ${readers.join(", ")} can only read` : ""}.{" "}
-              {namespace.user_isolation ? "Each user's files are kept apart. " : ""}
-              Anyone with <code className="font-mono">filesystem:read</code> can browse and download. AgentOS
-              file-system routes are read-only, so uploading, renaming and deleting happen through agents, not
-              here.
-            </p>
-          </div>
+              )
+            }
+          />
 
           <div className="relative w-full max-w-[320px]">
             <Search
@@ -311,6 +314,7 @@ function Workspace({
             />
             <Input
               aria-label="Search file contents"
+              type="search"
               placeholder="Search file contents"
               className="h-8 pl-8"
               value={text}
@@ -326,9 +330,10 @@ function Workspace({
             <LoadingRows rows={6} label="Loading files" />
           ) : (
             <div className="overflow-x-auto">
-              <div className="min-w-[520px]">
+              <div className="min-w-[480px]">
                 <DataTable
                   label="Files"
+                  bordered={false}
                   columns={columns}
                   rows={deferred ? files : [...folders, ...files]}
                   rowKey={(entry) => `${entry.type}:${entry.path}:${entry.user_id ?? ""}`}
@@ -341,14 +346,12 @@ function Workspace({
                   empty={
                     <EmptyState title={deferred ? "No file contains that text" : "This folder is empty"} />
                   }
-                  footer={
-                    <span>
-                      {formatCount(files.length)} {files.length === 1 ? "file" : "files"}
-                      {folders.length > 0 && !deferred ? ` · ${formatCount(folders.length)} folders` : ""}
-                    </span>
-                  }
                 />
               </div>
+              <p className="pt-2 text-[12px] text-fg-muted">
+                {formatCount(files.length)} {files.length === 1 ? "file" : "files"}
+                {folders.length > 0 && !deferred ? ` · ${formatCount(folders.length)} folders` : ""}
+              </p>
             </div>
           )}
         </section>
@@ -363,6 +366,172 @@ function Workspace({
         )}
       </div>
     </div>
+  );
+}
+
+/** "Partial" on a file row once its provenance (loaded by the preview) says the writing run failed. */
+function PartialChip({ instance, namespace, path }: { instance: string; namespace: string; path: string }) {
+  const options = contextFileProvenanceOptions({ path: { instance }, query: { path, namespace } });
+  // Reads the cache only: one provenance request per row would scan traces for every file in the folder.
+  const provenance = useQuery({
+    queryKey: options.queryKey,
+    queryFn: options.queryFn ?? skipToken,
+    enabled: false,
+  });
+  if (!provenance.data?.partial) return null;
+  return (
+    <Badge tone="warning" title="The run that wrote this file ended in an error, so it may stop part-way">
+      Partial
+    </Badge>
+  );
+}
+
+/** "New folder" and "Upload files" in the top bar, when the instance and your role allow writing. */
+function WriteActions({
+  instance,
+  namespace,
+  directory,
+}: {
+  instance: string;
+  namespace: string;
+  directory: string;
+}) {
+  const support = useWriteSupport(instance);
+  const { upload, createFolder } = useFileWrites(instance);
+  const input = useRef<HTMLInputElement>(null);
+  const [naming, setNaming] = useState(false);
+  const [name, setName] = useState("");
+  if (!support.data) return null;
+  const { writable, reason, max_upload_bytes: maxBytes, max_upload_files: maxFiles } = support.data;
+  const where = directory || namespace;
+
+  const send = (picked: File[]) => {
+    if (picked.length === 0) return;
+    if (picked.length > maxFiles) {
+      toast.error(`Upload at most ${String(maxFiles)} files at a time.`);
+      return;
+    }
+    const tooLarge = picked.filter((file) => file.size > maxBytes);
+    if (tooLarge.length > 0) {
+      toast.error(
+        `${tooLarge.map((file) => file.name).join(", ")} is over the ${formatBytes(maxBytes)} limit.`,
+      );
+      return;
+    }
+    upload.mutate(
+      { path: { instance }, body: { namespace, directory, files: picked } },
+      {
+        onSuccess: (result) => {
+          const written = result.files.filter((file) => file.written);
+          const failed = result.files.filter((file) => file.error);
+          if (written.length > 0)
+            toast.success(
+              `Uploaded ${String(written.length)} ${written.length === 1 ? "file" : "files"} to ${where}`,
+            );
+          for (const file of failed) toast.error(`${file.name}: ${file.error ?? "not uploaded"}`);
+        },
+        onError: (error) => toast.error(`Couldn't upload: ${describeError(error).reason}`),
+      },
+    );
+  };
+
+  const create = () => {
+    const path = joinPath(directory, name);
+    createFolder.mutate(
+      { path: { instance }, body: { namespace, path } },
+      {
+        onSuccess: () => {
+          toast.success(`Created ${path}`);
+          setNaming(false);
+          setName("");
+        },
+        onError: (error) => toast.error(describeError(error).reason),
+      },
+    );
+  };
+
+  return (
+    <PageActions>
+      <Button
+        variant="outline"
+        size="32"
+        disabled={!writable}
+        title={writable ? undefined : (reason ?? undefined)}
+        onClick={() => {
+          setNaming(true);
+        }}
+      >
+        <FolderPlus aria-hidden />
+        New folder
+      </Button>
+      <Button
+        variant="primary"
+        size="32"
+        disabled={!writable || upload.isPending}
+        title={writable ? `Text files up to ${formatBytes(maxBytes)}` : (reason ?? undefined)}
+        onClick={() => input.current?.click()}
+      >
+        <Upload aria-hidden />
+        {upload.isPending ? "Uploading…" : "Upload files"}
+      </Button>
+      {!writable && reason && <span className="sr-only">{reason}</span>}
+      <input
+        ref={input}
+        type="file"
+        multiple
+        hidden
+        aria-label="Files to upload"
+        onChange={(event) => {
+          send(Array.from(event.target.files ?? []));
+          event.target.value = "";
+        }}
+      />
+      <Dialog open={naming} onOpenChange={setNaming}>
+        <DialogContent>
+          <form
+            className="contents"
+            onSubmit={(event) => {
+              event.preventDefault();
+              if (name.trim()) create();
+            }}
+          >
+            <DialogHeader>
+              <DialogTitle>New folder</DialogTitle>
+              <DialogDescription>
+                Created in <code className="font-mono">{where}</code>. Agents with access to {namespace} can
+                write to it.
+              </DialogDescription>
+            </DialogHeader>
+            <label htmlFor="new-folder-name" className="text-[12px] text-fg-secondary">
+              Folder name
+            </label>
+            <Input
+              id="new-folder-name"
+              mono
+              value={name}
+              onChange={(event) => {
+                setName(event.target.value);
+              }}
+            />
+            <DialogFooter>
+              <DialogClose asChild>
+                <Button variant="outline" size="32">
+                  Cancel
+                </Button>
+              </DialogClose>
+              <Button
+                type="submit"
+                variant="primary"
+                size="32"
+                disabled={!name.trim() || createFolder.isPending}
+              >
+                {createFolder.isPending ? "Creating…" : "Create folder"}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+    </PageActions>
   );
 }
 
@@ -386,7 +555,9 @@ function TreeNode({
   const [open, setOpen] = useState(depth === 0 || current === path || current.startsWith(`${path}/`));
   const entries = useEntries(instance, namespace, path, open);
   const children = (entries.data?.entries ?? []).filter((entry) => entry.type === "directory");
-  const fileCount = (entries.data?.entries ?? []).filter((entry) => entry.type === "file").length;
+  const fileCount = (entries.data?.entries ?? []).filter(
+    (entry) => entry.type === "file" && visible(entry),
+  ).length;
   const active = current === path;
   return (
     <div className="flex flex-col">
@@ -398,20 +569,22 @@ function TreeNode({
           setOpen(active ? !open : true);
           onOpen(path);
         }}
-        style={{ paddingLeft: 8 + depth * 14 }}
+        style={{ paddingLeft: 4 + depth * 14 }}
         className={cn(
-          "flex h-7 cursor-pointer items-center gap-1.5 rounded-control pr-2 text-left font-mono text-[12.5px] hover:bg-surface-hover",
-          active && "bg-segment-active text-fg-active",
+          "flex h-8 cursor-pointer items-center gap-1.5 rounded-control pr-2 text-left font-mono text-[13px] text-fg-secondary hover:bg-surface-hover hover:text-fg",
+          active && "bg-track text-fg",
         )}
       >
         <ChevronRight
-          className={cn("size-3.5 shrink-0 text-fg-muted transition-transform", open && "rotate-90")}
+          className={cn(
+            "size-3.5 shrink-0 text-fg-muted transition-transform motion-reduce:transition-none",
+            open && "rotate-90",
+          )}
           aria-hidden
         />
-        <Folder className={cn("size-3.5 shrink-0", active ? "text-accent" : "text-fg-muted")} aria-hidden />
         <span className="min-w-0 flex-1 truncate">{label}</span>
         {open && entries.data && fileCount > 0 && (
-          <span className="text-[10.5px] text-fg-muted">{fileCount}</span>
+          <span className="text-[12px] text-fg-muted tabular-nums">{fileCount}</span>
         )}
       </button>
       {open &&
@@ -446,6 +619,7 @@ function Preview({ instance, namespace, entry }: { instance: string; namespace: 
   const name = baseName(entry.path);
   const kind = extension(entry.path);
   const body = content.data?.content ?? "";
+  const written = provenance.data?.written;
 
   const download = () => {
     const url = URL.createObjectURL(new Blob([body], { type: "text/plain;charset=utf-8" }));
@@ -457,39 +631,40 @@ function Preview({ instance, namespace, entry }: { instance: string; namespace: 
   };
 
   return (
-    <aside
-      aria-label="File preview"
-      className="flex min-w-0 flex-[2_1_380px] flex-col overflow-y-auto border-l border-border-subtle bg-rail lg:max-w-[520px]"
-    >
-      <header className="flex items-center justify-between gap-2 border-b border-border-subtle px-5 py-3">
-        <h2 className="truncate font-mono text-[14px] font-semibold">{name}</h2>
-        <div className="flex items-center gap-2">
-          <SegmentedControl
-            label="Preview mode"
-            size="mini"
-            value={mode}
-            onValueChange={setMode}
-            options={[
-              { value: "preview", label: "Preview" },
-              { value: "source", label: "Source" },
-            ]}
-          />
-          <Button
-            variant="icon"
-            size="30"
-            aria-label={`Download ${name}`}
-            disabled={!content.data}
-            onClick={download}
-          >
-            <Download aria-hidden />
-          </Button>
+    <DetailAside
+      label="File preview"
+      header={
+        <div className="flex items-center justify-between gap-2">
+          <h2 className="min-w-0 truncate font-mono text-[14px] font-medium">{name}</h2>
+          <div className="flex items-center gap-2">
+            <SegmentedControl
+              label="Preview mode"
+              size="mini"
+              value={mode}
+              onValueChange={setMode}
+              options={[
+                { value: "preview", label: "Preview" },
+                { value: "source", label: "Source" },
+              ]}
+            />
+            <Button
+              variant="icon"
+              size="30"
+              aria-label={`Download ${name}`}
+              disabled={!content.data}
+              onClick={download}
+            >
+              <Download aria-hidden />
+            </Button>
+          </div>
         </div>
-      </header>
-      <div className="flex flex-col gap-4 px-5 py-4">
-        {provenance.data?.partial && provenance.data.written && (
+      }
+    >
+      <div className="flex flex-col gap-5">
+        {provenance.data?.partial && written && (
           <Callout tone="warning" title="Partial file">
-            Run <code className="font-mono">{provenance.data.written.run_id}</code> ended in ERROR, so this
-            file may stop part-way.
+            Run <code className="font-mono">{written.run_id}</code> ended in ERROR, so this file may stop
+            part-way.
           </Callout>
         )}
         {content.error ? (
@@ -497,7 +672,7 @@ function Preview({ instance, namespace, entry }: { instance: string; namespace: 
         ) : content.isPending ? (
           <Skeleton className="h-40 w-full" />
         ) : mode === "source" ? (
-          <pre className="max-h-[480px] overflow-auto rounded-tile border border-border bg-inset px-3 py-2.5 font-mono text-[12px] leading-relaxed whitespace-pre-wrap">
+          <pre className="max-h-[480px] overflow-auto rounded-tile border border-border bg-surface px-3 py-2.5 font-mono text-[12px] leading-relaxed whitespace-pre-wrap">
             {body}
           </pre>
         ) : kind === "md" || kind === "markdown" ? (
@@ -507,7 +682,7 @@ function Preview({ instance, namespace, entry }: { instance: string; namespace: 
         ) : kind === "json" ? (
           <JsonView value={safeJson(body)} label={name} />
         ) : (
-          <pre className="max-h-[480px] overflow-auto rounded-tile border border-border bg-inset px-3 py-2.5 font-mono text-[12px] whitespace-pre-wrap">
+          <pre className="max-h-[480px] overflow-auto rounded-tile border border-border bg-surface px-3 py-2.5 font-mono text-[12px] whitespace-pre-wrap">
             {body}
           </pre>
         )}
@@ -519,25 +694,27 @@ function Preview({ instance, namespace, entry }: { instance: string; namespace: 
         )}
 
         <section
-          aria-label="Where this came from"
-          className="flex flex-col gap-3 rounded-card border border-border bg-surface p-4"
+          aria-labelledby="file-provenance"
+          className="flex flex-col gap-3 border-t border-border-subtle pt-4"
         >
           <div className="flex items-baseline justify-between gap-2">
-            <h3 className="text-[13.5px] font-semibold">Where this came from</h3>
+            <h3 id="file-provenance" className="text-[14px] font-medium">
+              Where this came from
+            </h3>
             {provenance.data?.available && !provenance.data.exact && (
-              <span className="text-[11.5px] text-fg-muted" title="Install agnostic-bridge for every trace">
-                best effort · newest {provenance.data.scanned_traces} traces
+              <span className="text-[12px] text-fg-muted" title="Install agnostic-bridge for every trace">
+                Best effort · newest {provenance.data.scanned_traces} traces
               </span>
             )}
           </div>
           {provenance.isPending ? (
             <Skeleton className="h-24 w-full" />
           ) : provenance.error ? (
-            <p className="text-[12.5px] text-fg-muted">{describeError(provenance.error).reason}</p>
+            <p className="text-[13px] text-fg-muted">{describeError(provenance.error).reason}</p>
           ) : !provenance.data.available ? (
-            <p className="text-[12.5px] text-fg-muted">{provenance.data.reason}</p>
-          ) : !provenance.data.written ? (
-            <p className="text-[12.5px] text-fg-muted">
+            <p className="text-[13px] text-fg-muted">{provenance.data.reason}</p>
+          ) : !written ? (
+            <p className="text-[13px] text-fg-muted">
               No traced run wrote this file{provenance.data.exact ? "" : " among the newest traces"}.
             </p>
           ) : (
@@ -546,19 +723,19 @@ function Preview({ instance, namespace, entry }: { instance: string; namespace: 
                 items={[
                   {
                     key: "by",
-                    label: provenance.data.written.component_kind === "workflow" ? "Workflow" : "Agent",
-                    value: provenance.data.written.component_id ?? "—",
+                    label: written.component_kind === "workflow" ? "Workflow" : "Agent",
+                    value: written.component_id ?? "—",
                     mono: true,
                   },
                   {
                     key: "run",
                     label: "Run",
                     mono: true,
-                    value: `${provenance.data.written.run_id ?? "—"} · ${provenance.data.written.run_status === "ERROR" ? "ERROR" : "COMPLETED"}`,
+                    value: `${written.run_id ?? "—"} · ${written.run_status === "ERROR" ? "ERROR" : "COMPLETED"}`,
                   },
-                  { key: "step", label: "Step", value: provenance.data.written.step ?? "—" },
-                  { key: "tool", label: "Tool", value: provenance.data.written.tool, mono: true },
-                  { key: "at", label: "Written", value: formatWhen(provenance.data.written.at) },
+                  { key: "step", label: "Step", value: written.step ?? "—" },
+                  { key: "tool", label: "Tool", value: written.tool, mono: true },
+                  { key: "at", label: "Written", value: formatWhen(written.at) },
                   {
                     key: "read",
                     label: "Read by",
@@ -575,10 +752,10 @@ function Preview({ instance, namespace, entry }: { instance: string; namespace: 
                 ]}
               />
               <div className="flex flex-wrap gap-2">
-                {provenance.data.written.session_id && (
+                {written.session_id && (
                   <Button asChild variant="outline" size="28">
                     <Link
-                      to={`/i/${encodeURIComponent(instance)}/sessions/${encodeURIComponent(provenance.data.written.session_id)}`}
+                      to={`/i/${encodeURIComponent(instance)}/sessions/${encodeURIComponent(written.session_id)}`}
                     >
                       Open session
                     </Link>
@@ -586,7 +763,7 @@ function Preview({ instance, namespace, entry }: { instance: string; namespace: 
                 )}
                 <Button asChild variant="outline" size="28">
                   <Link
-                    to={`/i/${encodeURIComponent(instance)}/traces/${encodeURIComponent(provenance.data.written.trace_id)}`}
+                    to={`/i/${encodeURIComponent(instance)}/traces/${encodeURIComponent(written.trace_id)}`}
                   >
                     Open trace
                   </Link>
@@ -603,12 +780,12 @@ function Preview({ instance, namespace, entry }: { instance: string; namespace: 
               </div>
             </>
           )}
-          <p className="text-[11.5px] text-fg-muted">
+          <p className="text-[12px] text-fg-muted">
             Updated {formatRelative(entry.updated_at ?? content.data?.updated_at)}
           </p>
         </section>
       </div>
-    </aside>
+    </DetailAside>
   );
 }
 

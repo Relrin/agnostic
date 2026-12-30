@@ -1,5 +1,5 @@
-// The audit log's header: the SIEM streaming pill ("● Streaming to SIEM · HTTPS webhook · last event 2 s ago"),
-// and the overflow menu with the hash-chain integrity check.
+// The audit log's top-bar pieces: the SIEM streaming status ("● Streaming to SIEM", with the sink and the last
+// delivery as its detail) and the overflow menu with the hash-chain integrity check.
 import {
   auditStreamStatusOptions,
   auditVerifyChainMutation,
@@ -18,7 +18,6 @@ import {
   toast,
 } from "@agnostic/ui";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
 import { Ellipsis, ShieldCheck } from "lucide-react";
 import { useEffect, useState } from "react";
 
@@ -46,7 +45,11 @@ function useNow(ms: number): Date {
   return now;
 }
 
-export function streamText(status: StreamStatusOut, now: Date = new Date()): { text: string; tone: string } {
+/** The short status for the top bar, the sink and last delivery as its detail, and the dot color. */
+export function streamText(
+  status: StreamStatusOut,
+  now: Date = new Date(),
+): { text: string; detail: string; tone: string } {
   const enabled = status.sinks.filter((sink) => sink.enabled);
   const failing = enabled.filter((sink) => sink.status === "failing");
   const first = enabled[0] ?? status.sinks[0];
@@ -55,19 +58,24 @@ export function streamText(status: StreamStatusOut, now: Date = new Date()): { t
   const last = shortAgo(status.last_event_at, now);
   if (status.streaming && failing.length === 0)
     return {
-      text: ["Streaming to SIEM", kind, last ? `last event ${last}` : undefined].filter(Boolean).join(" · "),
+      text: "Streaming to SIEM",
+      detail: [kind, last ? `last event sent ${last}` : undefined].filter(Boolean).join(", "),
       tone: "bg-accent",
     };
   if (failing.length)
     return {
-      text: `SIEM delivery failing · ${failing[0] ? SINK_KIND[failing[0].kind] : kind}`,
+      text: "SIEM delivery failing",
+      detail: failing[0] ? SINK_KIND[failing[0].kind] : kind,
       tone: "bg-danger",
     };
-  return { text: `SIEM streaming paused · ${kind}`, tone: "bg-fg-muted" };
+  return { text: "SIEM streaming paused", detail: kind, tone: "bg-fg-muted" };
 }
 
-/** Hidden when no sink is configured, or the status can't be read. */
-export function SiemPill() {
+/**
+ * "● Streaming to SIEM" for the top bar; the sink and last delivery are in the title and the screen-reader text,
+ * so the bar stays short. Hidden when no sink is configured, or the status can't be read.
+ */
+export function SiemStatus() {
   const status = useQuery({
     ...withQueryFn(auditStreamStatusOptions()),
     retry: false,
@@ -75,15 +83,17 @@ export function SiemPill() {
   });
   const now = useNow(5_000);
   if (!status.data || status.data.sinks.length === 0) return null;
-  const { text, tone } = streamText(status.data, now);
+  const { text, detail, tone } = streamText(status.data, now);
   return (
-    <Link
-      to={SIEM_SETTINGS}
-      className="inline-flex h-[26px] items-center gap-1.5 rounded-full border border-border-strong px-2.5 text-[12px] text-fg-secondary hover:bg-surface-hover hover:text-fg"
+    <span
+      role="status"
+      title={detail}
+      className="inline-flex items-center gap-2 text-[13px] whitespace-nowrap text-fg-secondary"
     >
-      <span aria-hidden className={cn("size-1.5 rounded-full", tone)} />
-      {text}
-    </Link>
+      <span aria-hidden className={cn("size-2 rounded-full", tone)} />
+      <span>{text}</span>
+      <span className="sr-only">: {detail}</span>
+    </span>
   );
 }
 
@@ -129,7 +139,7 @@ export function OverflowMenu({
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button variant="icon" size="34" aria-label="More actions" className="border border-border-strong">
+        <Button variant="icon" size="32" aria-label="More actions" className="border border-border-subtle">
           <Ellipsis aria-hidden />
         </Button>
       </DropdownMenuTrigger>

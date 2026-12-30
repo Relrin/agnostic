@@ -159,6 +159,15 @@ async def test_ticket_router_from_the_canvas_to_a_test_run(stack: Stack) -> None
     assert reading["spans"]["steps[1].choices[1]"]["line"] == 12
     assert reading["ruff"]["available"] is True
 
+    # ------------------------------------------------ Format document: ruff's layout, nothing stored
+    messy = "x = {'a':1,\n  'b':2}\n"
+    formatted = await owner.post(f"{STAGING}/studio/format", json={"kind": "workflow", "code": messy})
+    assert formatted.status_code == 200, formatted.text
+    tidy = formatted.json()
+    assert tidy["code"] == 'x = {"a": 1, "b": 2}\n'
+    assert tidy["ruff"]["formatted"] is True
+    assert tidy["error"] is None
+
     edited = copy.deepcopy(config)
     edited["steps"][1]["choices"][2]["max_iterations"] = 5
     transformed = await owner.post(

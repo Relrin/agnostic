@@ -27,7 +27,7 @@ export function Card({
       {(title ?? action) !== undefined && (
         <header className="flex items-center justify-between gap-3">
           <div className="flex min-w-0 items-baseline gap-2">
-            {title && <h2 className="text-[13.5px] font-semibold">{title}</h2>}
+            {title && <h2 className="text-[14px] font-medium">{title}</h2>}
             {meta && <span className="text-[12px] text-fg-muted">{meta}</span>}
           </div>
           {action}
@@ -76,7 +76,7 @@ export function KpiTile({
       {loading ? (
         <span aria-hidden className="h-7 w-24 animate-pulse rounded-control bg-surface-hover" />
       ) : (
-        <span className="text-[24px] leading-7 font-semibold tracking-tight tabular-nums">{value}</span>
+        <span className="text-[24px] leading-7 font-medium tracking-tight tabular-nums">{value}</span>
       )}
       {(delta ?? detail) !== undefined && !loading && (
         <span className="flex flex-wrap items-center gap-1 text-[12px] text-fg-muted">
@@ -123,7 +123,7 @@ export function AttentionCard({
     <article className={cn("flex gap-3 rounded-tile border bg-surface px-4 py-3.5", style.border)}>
       <Icon className={cn("mt-0.5 size-4 shrink-0", style.className)} aria-hidden />
       <div className="flex min-w-0 flex-1 flex-col gap-1">
-        <h3 className="text-[13.5px] font-semibold">{title}</h3>
+        <h3 className="text-[14px] font-medium">{title}</h3>
         <p className="text-[12.5px] break-words text-fg-secondary">{detail}</p>
         {action && <div className="pt-1.5">{action}</div>}
       </div>
@@ -137,6 +137,8 @@ export type Column<T> = {
   cell: (row: T) => ReactNode;
   align?: "left" | "right";
   className?: string;
+  /** The column's sort state, set on the header cell for assistive tech; the header holds its own toggle. */
+  sort?: "ascending" | "descending" | "none";
 };
 
 /** A plain data table with an optional pager footer ("8 of 1,284 ‹ ›"). Rows can be selected. */
@@ -149,6 +151,8 @@ export function DataTable<T>({
   selectedKey,
   footer,
   empty,
+  chevron,
+  bordered = true,
 }: {
   columns: readonly Column<T>[];
   rows: readonly T[];
@@ -158,9 +162,14 @@ export function DataTable<T>({
   selectedKey?: string | undefined;
   footer?: ReactNode;
   empty?: ReactNode;
+  /** A trailing chevron column; on by default for clickable rows. */
+  chevron?: boolean;
+  /** Card border and surface; off for a table that sits directly on the page. */
+  bordered?: boolean;
 }) {
+  const showChevron = chevron ?? Boolean(onRowClick);
   return (
-    <div className="overflow-hidden rounded-card border border-border bg-surface">
+    <div className={cn("overflow-x-auto", bordered && "rounded-card border border-border-subtle bg-surface")}>
       <table className="w-full border-collapse text-[13px]" aria-label={label}>
         <thead>
           <tr className="border-b border-border-subtle text-left text-[12px] text-fg-muted">
@@ -168,6 +177,7 @@ export function DataTable<T>({
               <th
                 key={column.id}
                 scope="col"
+                aria-sort={column.sort}
                 className={cn(
                   "px-4 py-[var(--cell-py)] font-medium",
                   column.align === "right" && "text-right",
@@ -177,6 +187,11 @@ export function DataTable<T>({
                 {column.header}
               </th>
             ))}
+            {showChevron && (
+              <th scope="col" className="w-10 px-2">
+                <span className="sr-only">Open</span>
+              </th>
+            )}
           </tr>
         </thead>
         <tbody>
@@ -186,10 +201,12 @@ export function DataTable<T>({
               <tr
                 key={key}
                 aria-selected={selectedKey === undefined ? undefined : selectedKey === key}
+                tabIndex={onRowClick ? 0 : undefined}
                 className={cn(
-                  "border-b border-divider-row last:border-0",
-                  onRowClick && "cursor-pointer hover:bg-surface-hover",
-                  selectedKey === key && "bg-row-selected",
+                  "border-b border-border-subtle last:border-0",
+                  onRowClick &&
+                    "cursor-pointer hover:bg-[rgb(236_237_239/0.04)] focus-visible:outline-offset-[-2px]",
+                  selectedKey === key && "bg-track hover:bg-track",
                 )}
                 onClick={
                   onRowClick
@@ -198,12 +215,20 @@ export function DataTable<T>({
                       }
                     : undefined
                 }
+                onKeyDown={
+                  onRowClick
+                    ? (event) => {
+                        // Enter on the focused row opens it, as a click would; keys inside a cell's own controls don't.
+                        if (event.key === "Enter" && event.target === event.currentTarget) onRowClick(row);
+                      }
+                    : undefined
+                }
               >
                 {columns.map((column) => (
                   <td
                     key={column.id}
                     className={cn(
-                      "px-4 py-[var(--cell-py)] align-top",
+                      "px-4 py-[var(--cell-py)] align-middle",
                       column.align === "right" && "text-right tabular-nums",
                       column.className,
                     )}
@@ -211,6 +236,11 @@ export function DataTable<T>({
                     {column.cell(row)}
                   </td>
                 ))}
+                {showChevron && (
+                  <td className="w-10 px-2 text-fg-muted">
+                    <ChevronRight className="size-4" aria-hidden />
+                  </td>
+                )}
               </tr>
             );
           })}
@@ -218,7 +248,7 @@ export function DataTable<T>({
       </table>
       {rows.length === 0 && empty && <div className="p-4">{empty}</div>}
       {footer && (
-        <div className="flex items-center justify-end gap-2 border-t border-border-subtle px-4 py-2 text-[12px] text-fg-muted">
+        <div className="flex items-center justify-end gap-2 border-t border-border-subtle px-4 py-2.5 text-[13px] text-fg-muted">
           {footer}
         </div>
       )}
@@ -253,15 +283,20 @@ export function Pager({
 export function FilterChip({
   label,
   value,
+  className,
   ...props
-}: ComponentProps<"button"> & { label: string; value: ReactNode }) {
+}: Omit<ComponentProps<"button">, "value"> & { label: string; value: ReactNode }) {
   return (
     <button
       type="button"
-      className="inline-flex h-8 cursor-pointer items-center gap-1 rounded-control border border-border-strong px-2.5 text-[12.5px] text-fg-secondary hover:bg-surface-hover"
+      className={cn(
+        "inline-flex h-8 max-w-full min-w-0 cursor-pointer items-center gap-1 rounded-button border border-[rgb(236_237_239/0.12)] bg-transparent px-3 text-[13px] whitespace-nowrap text-fg-secondary hover:bg-[rgb(236_237_239/0.04)]",
+        className,
+      )}
       {...props}
     >
-      {label}: <span className="font-medium text-fg">{value}</span>
+      <span className="shrink-0">{label}:</span>{" "}
+      <span className="min-w-0 truncate font-medium text-fg">{value}</span>
     </button>
   );
 }

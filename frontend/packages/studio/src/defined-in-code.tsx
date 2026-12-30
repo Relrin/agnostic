@@ -46,12 +46,12 @@ export function definedAt(definition: CodeComponentOut | undefined): string | un
   return source.line ? `${where}:${String(source.line)}` : where;
 }
 
-/** The header chip in place of the draft chip. */
+/** Shown in the top bar in place of the draft status. */
 export function DefinedInCodeChip({ definition }: { definition: CodeComponentOut | undefined }) {
   const where = definedAt(definition);
   return (
     <span
-      className="inline-flex h-7 items-center gap-2 rounded-full border border-border-strong px-3 text-[12px] text-fg-secondary"
+      className="inline-flex items-center gap-1.5 text-[13px] text-fg-secondary"
       title={definition?.source?.file ?? undefined}
     >
       <Lock aria-hidden className="size-3.5" />

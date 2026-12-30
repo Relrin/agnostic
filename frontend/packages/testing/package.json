@@ -1,6 +1,6 @@
 {
   "name": "@agnostic/testing",
-  "version": "0.4.1",
+  "version": "0.4.2",
   "private": true,
   "type": "module",
   "description": "Test helpers: render with providers, MSW handlers with prototype sample data",

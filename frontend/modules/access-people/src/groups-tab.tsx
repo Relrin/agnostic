@@ -2,8 +2,6 @@
 import { describeError, directoryCreateGroupMutation, type GroupOut } from "@agnostic/api";
 import { PermissionGate } from "@agnostic/core";
 import {
-  AccessChip,
-  Badge,
   Button,
   Callout,
   DataTable,
@@ -26,37 +24,34 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Plus } from "lucide-react";
 import { useState, type SubmitEvent } from "react";
 
+import { GrantList, GrantText } from "./access-text";
 import {
   endsLabel,
   findInstance,
   grantName,
   groupBindings,
   refreshDirectory,
-  roleColor,
   sourceLabel,
+  useScimSource,
   type Directory,
   type PeopleSearch,
 } from "./people-api";
 
-export function GroupBindingChips({ group, directory }: { group: GroupOut; directory: Directory }) {
+export function GroupBindingsText({ group, directory }: { group: GroupOut; directory: Directory }) {
   const bindings = groupBindings(group.id, directory.allBindings);
-  if (bindings.length === 0) return <span className="text-[12.5px] text-fg-muted">No role bindings</span>;
+  if (bindings.length === 0) return <span className="text-fg-muted">No role bindings</span>;
   return (
-    <div className="flex flex-wrap gap-1.5">
-      {bindings.map((binding) => {
-        const instance = findInstance(directory.allInstances, binding.instance_id);
-        return (
-          <AccessChip
-            key={binding.id}
-            roleName={grantName(binding, directory.allRoles)}
-            color={roleColor(binding.role_id, directory.allRoles)}
-            instance={instance?.slug ?? null}
-            env={instance?.env_tag ?? null}
-            expires={endsLabel(binding.expires_at)}
-          />
-        );
-      })}
-    </div>
+    <GrantList>
+      {bindings.map((binding) => (
+        <GrantText
+          key={binding.id}
+          name={grantName(binding, directory.allRoles)}
+          scoped={binding.role_id === null}
+          instance={findInstance(directory.allInstances, binding.instance_id)}
+          expires={endsLabel(binding.expires_at)}
+        />
+      ))}
+    </GrantList>
   );
 }
 
@@ -191,21 +186,23 @@ function NewGroupDialog({
 
 export function GroupsTab({
   directory,
-  state,
   go,
+  selectedKey,
 }: {
   directory: Directory;
-  state: PeopleSearch;
   go: (next: Partial<PeopleSearch>) => void;
+  /** The group open in the aside: the one in the URL, or the first. */
+  selectedKey: string | undefined;
 }) {
   const [creating, setCreating] = useState(false);
+  const scim = useScimSource();
   const groups = directory.groupsQuery;
   const columns: Column<GroupOut>[] = [
     {
       id: "group",
       header: "Group",
       cell: (group) => (
-        <div className="flex flex-col gap-0.5">
+        <div className="flex min-w-0 flex-col">
           <button
             type="button"
             className="cursor-pointer self-start text-left font-medium hover:underline"
@@ -216,7 +213,9 @@ export function GroupsTab({
           >
             {group.name}
           </button>
-          {group.description && <span className="text-[12px] text-fg-muted">{group.description}</span>}
+          {group.description && (
+            <span className="truncate text-[12px] text-fg-muted">{group.description}</span>
+          )}
         </div>
       ),
     },
@@ -229,28 +228,25 @@ export function GroupsTab({
     {
       id: "bindings",
       header: "Role bindings",
-      cell: (group) => <GroupBindingChips group={group} directory={directory} />,
+      cell: (group) => <GroupBindingsText group={group} directory={directory} />,
     },
     {
       id: "source",
       header: "Source",
       cell: (group) =>
-        group.synced ? (
-          <span className="flex items-center gap-1.5 font-mono text-[12px] text-fg-secondary">
-            <Badge tone="info">synced</Badge>
-            {sourceLabel(group)}
+        group.synced && scim && group.external_name ? (
+          <span className="flex flex-wrap items-baseline gap-x-1.5 text-fg-secondary">
+            {scim.provider}
+            <code className="font-mono text-[12px] text-fg-muted">{group.external_name}</code>
           </span>
         ) : (
-          <span className="text-fg-secondary">Manual</span>
+          <span className="text-fg-secondary">{sourceLabel(group)}</span>
         ),
     },
   ];
   return (
     <div className="flex flex-col gap-3">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="text-[13px] text-fg-secondary">
-          Role bindings on a group apply to all of its members. Synced groups follow the IdP.
-        </p>
+      <div className="flex flex-wrap items-center justify-end gap-2 empty:hidden">
         <PermissionGate scope="org:members:write">
           <Button
             variant="outline"
@@ -270,13 +266,13 @@ export function GroupsTab({
         <ErrorState {...describeError(groups.error)} onRetry={() => void groups.refetch()} />
       ) : (
         <div className="min-w-0 overflow-x-auto">
-          <div className="min-w-[760px]">
+          <div className="min-w-[720px]">
             <DataTable
               label="Groups"
               columns={columns}
               rows={groups.data}
               rowKey={(group) => group.id}
-              selectedKey={state.group ?? ""}
+              selectedKey={selectedKey ?? ""}
               onRowClick={(group) => {
                 go({ group: group.id, member: undefined });
               }}

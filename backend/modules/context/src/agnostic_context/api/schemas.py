@@ -7,6 +7,8 @@ from typing import Any, Literal, cast
 
 from pydantic import BaseModel, Field
 
+from agnostic_context.application.crawl import CrawlStarted
+from agnostic_context.application.file_writes import UploadResult, WriteSupport, WrittenFile
 from agnostic_context.application.knowledge import ContentPage, KnowledgeBase
 from agnostic_context.application.learnings import DataSubjectResult, Deletion
 from agnostic_context.application.memories import DuplicateReport, MemorySource, Optimization
@@ -170,6 +172,37 @@ class KnowledgeBaseOut(BaseModel):
 
 class KnowledgeBasesOut(BaseModel):
     bases: list[KnowledgeBaseOut]
+    crawl: bool = Field(
+        default=False,
+        description="The instance can follow a URL's same-site links (POST …/knowledge/crawl, agnostic-bridge)",
+    )
+
+
+class CrawlIn(BaseModel):
+    url: str = Field(min_length=1, max_length=2048, description="The page to start from (http or https)")
+    levels: int = Field(1, ge=0, le=5, description="Levels of same-site links to follow; 0 reads only the page")
+    name: str | None = Field(None, max_length=500)
+    description: str | None = Field(None, max_length=5000)
+    metadata: dict[str, Any] | None = None
+    chunker: str | None = Field(None, max_length=100)
+
+
+class CrawlOut(BaseModel):
+    id: str = Field(description="The content row; poll GET /knowledge/content/{id}/status")
+    name: str
+    status: str
+    levels: int
+    max_pages: int
+
+    @classmethod
+    def of(cls, started: CrawlStarted) -> CrawlOut:
+        return cls(
+            id=started.id,
+            name=started.name,
+            status=started.status,
+            levels=started.levels,
+            max_pages=started.max_pages,
+        )
 
 
 class ContentCountsOut(BaseModel):
@@ -350,4 +383,69 @@ class FileProvenanceOut(BaseModel):
                 FileReaderOut(component_id=item.component_id, step=item.step, count=item.count)
                 for item in provenance.read_by
             ],
+        )
+
+
+class FileWriteSupportOut(BaseModel):
+    writable: bool = Field(description="The instance takes uploads and you hold filesystem:write there")
+    reason: str | None = Field(description="Why not, in a sentence")
+    max_upload_bytes: int
+    max_upload_files: int
+
+    @classmethod
+    def of(cls, support: WriteSupport) -> FileWriteSupportOut:
+        return cls(
+            writable=support.writable,
+            reason=support.reason,
+            max_upload_bytes=support.max_upload_bytes,
+            max_upload_files=support.max_upload_files,
+        )
+
+
+class FolderIn(BaseModel):
+    namespace: str = Field(min_length=1, max_length=255)
+    path: str = Field(min_length=1, max_length=1024, description="Relative folder path inside the filesystem")
+    user_id: str | None = Field(None, description="User partition (admins only); the shared one when empty")
+
+
+class WrittenFileOut(BaseModel):
+    path: str
+    size_bytes: int
+    version: int | None
+    updated_at: int | None = Field(description="Epoch seconds")
+    user_id: str | None
+
+    @classmethod
+    def of(cls, written: WrittenFile) -> WrittenFileOut:
+        return cls(
+            path=written.path,
+            size_bytes=written.size_bytes,
+            version=written.version,
+            updated_at=written.updated_at,
+            user_id=written.user_id,
+        )
+
+
+class UploadResultOut(BaseModel):
+    name: str = Field(description="The file name as uploaded")
+    path: str | None
+    written: WrittenFileOut | None
+    error: str | None = Field(description="Why this file wasn't written (it exists, it's too large…)")
+
+
+class UploadOut(BaseModel):
+    files: list[UploadResultOut]
+
+    @classmethod
+    def of(cls, results: list[UploadResult]) -> UploadOut:
+        return cls(
+            files=[
+                UploadResultOut(
+                    name=result.name,
+                    path=result.path,
+                    written=WrittenFileOut.of(result.written) if result.written else None,
+                    error=result.error,
+                )
+                for result in results
+            ]
         )

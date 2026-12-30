@@ -4,7 +4,7 @@ import type { ComponentProps } from "react";
 import { cn } from "../lib/cn";
 
 export const badgeVariants = cva(
-  "inline-flex items-center gap-1 rounded-badge px-1.5 py-0.5 font-mono text-[10.5px] leading-none font-semibold tracking-[0.06em] uppercase",
+  "inline-flex items-center gap-1 rounded-[4px] px-2 py-px text-[12px] leading-[18px] font-medium whitespace-nowrap",
   {
     variants: {
       tone: {
@@ -50,19 +50,46 @@ const STATUS_TONES = {
   QUEUED: "muted",
 } as const satisfies Record<string, NonNullable<BadgeProps["tone"]>>;
 
+/** Statuses that need no attention: with `quietWhenOk` they read as muted text instead of a chip. */
+const OK_STATUSES = new Set([
+  "COMPLETED",
+  "APPROVED",
+  "OK",
+  "ALLOWED",
+  "ACTIVE",
+  "REGISTERED",
+  "CANCELLED",
+  "PENDING",
+]);
+
+/** "IN_PROGRESS" → "In progress". */
+export function statusLabel(status: string): string {
+  const words = status.replaceAll("_", " ").toLowerCase();
+  return words.charAt(0).toUpperCase() + words.slice(1);
+}
+
 export type StatusPillProps = Omit<BadgeProps, "tone" | "children"> & {
   /** Status word as AgentOS or the control plane reports it, e.g. "COMPLETED", "paused". */
   status: string;
   tone?: BadgeProps["tone"];
+  /** Completed, OK, Allowed and other no-attention states render as plain muted text. */
+  quietWhenOk?: boolean;
 };
 
-/** A status word in a tinted mono pill; the tone follows the status unless given. */
-export function StatusPill({ status, tone, ...props }: StatusPillProps) {
+/** A status word in sentence case on a tinted chip; the tone follows the status unless given. */
+export function StatusPill({ status, tone, quietWhenOk = false, className, ...props }: StatusPillProps) {
   const key = status.toUpperCase();
+  if (quietWhenOk && OK_STATUSES.has(key)) {
+    return (
+      <span data-slot="status-text" className={cn("text-[13px] text-fg-muted", className)} {...props}>
+        {statusLabel(status)}
+      </span>
+    );
+  }
   const resolved = tone ?? (key in STATUS_TONES ? STATUS_TONES[key as keyof typeof STATUS_TONES] : "muted");
   return (
-    <Badge tone={resolved} {...props}>
-      {key}
+    <Badge tone={resolved} className={className} {...props}>
+      {statusLabel(status)}
     </Badge>
   );
 }

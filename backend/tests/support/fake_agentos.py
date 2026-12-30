@@ -5,7 +5,8 @@ run continuation, metrics, traces (list, detail), schedules, components with the
 set-current, links), the registry, eval runs, and the bridge's
 capabilities and version-pinned eval routes (when ``bridge`` is on), and the context routes (memories, optimize,
 session runs, knowledge content and config, learnings, agents and teams, and the bridge's file provenance when
-``bridge_files`` is on), schedule CRUD with enable/disable/trigger, the durable queue (``queue_enabled``; admin
+``bridge_files`` is on, its file writes with ``bridge_file_writes`` and its knowledge crawl with ``bridge_crawl``),
+schedule CRUD with enable/disable/trigger, the durable queue (``queue_enabled``; admin
 only, like agno), run checkpoints and cancel, the bridge's workers and events feed, workflows (listing and
 streamed draft runs), the bridge's CEL route (``bridge_cel``) and its coding-agent refresh (``bridge_coding``).
 Approvals answer 503 unless ``approvals_enabled``.
@@ -116,6 +117,8 @@ class FakeAgentOS:
         self.audience: str | None = os_id
         self.enforce_scopes = True
         self.calls: list[dict[str, Any]] = []
+        self.config_extra: dict[str, Any] = {}
+        """Sections merged over ``GET /config`` (per-domain ``dbs`` with ``tables``, …)."""
         # (session_id, storage_key) -> (bytes, content type): run media in the runtime's media storage
         self.media: dict[tuple[str, str], tuple[bytes, str]] = {}
         self.approvals_enabled = False
@@ -159,6 +162,13 @@ class FakeAgentOS:
         self.bridge = False
         self.bridge_files = False
         self.file_events: list[dict[str, Any]] = []
+        self.bridge_file_writes = False
+        """The bridge serves ``POST /agnostic/v1/files/write`` and ``/files/folders``."""
+        self.written_files: dict[tuple[str, str], str] = {}
+        """``(namespace, path) -> content`` written through the bridge."""
+        self.bridge_crawl = False
+        """The bridge serves ``POST /agnostic/v1/knowledge/crawl``."""
+        self.crawls: list[dict[str, Any]] = []
         self.memories: list[dict[str, Any]] = []
         self.optimized: list[dict[str, Any]] = []
         self.session_runs: dict[str, list[dict[str, Any]]] = {}
@@ -268,6 +278,7 @@ class FakeAgentOS:
                 "agents": [{"id": "support-triage", "name": "Support triage"}, {"id": "billing-agent"}],
                 "teams": [],
                 "workflows": [],
+                **self.config_extra,
             }
 
         @app.get("/sessions")
@@ -509,6 +520,10 @@ class FakeAgentOS:
             endpoints = ["GET /agnostic/v1/capabilities", "POST /agnostic/v1/evals/run"]
             if self.bridge_files:
                 endpoints.append("GET /agnostic/v1/files/provenance")
+            if self.bridge_file_writes:
+                endpoints.extend(["POST /agnostic/v1/files/write", "POST /agnostic/v1/files/folders"])
+            if self.bridge_crawl:
+                endpoints.append("POST /agnostic/v1/knowledge/crawl")
             if self.bridge_studio:
                 endpoints.extend(
                     [
@@ -736,6 +751,45 @@ class FakeAgentOS:
                     return guarded
             path = request.query_params["path"]
             return JSONResponse({"path": path, "scanned_traces": 3, "events": self.file_events})
+
+        async def bridge_file_write(request: Request, path: str) -> Response:
+            if not self.bridge_file_writes:
+                return JSONResponse({"detail": "Not Found"}, status_code=404)
+            guarded = await self._guard(request, "filesystem:write")
+            if isinstance(guarded, Response):
+                return guarded
+            body = await request.json()
+            key = (str(body["namespace"]), path)
+            if key in self.written_files and not body.get("overwrite"):
+                return JSONResponse({"detail": f"{path} already exists"}, status_code=409)
+            self.written_files[key] = str(body.get("content", ""))
+            size = len(self.written_files[key].encode())
+            return JSONResponse({"namespace": key[0], "path": path, "size_bytes": size, "version": 1}, status_code=201)
+
+        @app.post("/agnostic/v1/files/write")
+        async def write_file(request: Request) -> Response:
+            body = await request.json()
+            return await bridge_file_write(request, str(body["path"]))
+
+        @app.post("/agnostic/v1/files/folders")
+        async def create_folder(request: Request) -> Response:
+            body = await request.json()
+            return await bridge_file_write(request, f"{body['path']}/.keep")
+
+        @app.post("/agnostic/v1/knowledge/crawl")
+        async def crawl(request: Request) -> Response:
+            if not self.bridge_crawl:
+                return JSONResponse({"detail": "Not Found"}, status_code=404)
+            guarded = await self._guard(request, "knowledge:write")
+            if isinstance(guarded, Response):
+                return guarded
+            body = await request.json()
+            self.crawls.append({**body, "knowledge_id": request.query_params.get("knowledge_id")})
+            accepted = {"id": f"content_{len(self.crawls)}", "name": body.get("name") or body["url"]}
+            return JSONResponse(
+                {**accepted, "status": "processing", "levels": body["levels"], "max_pages": body["max_pages"]},
+                status_code=202,
+            )
 
         run_endpoint = re.compile(r"^/(agents|teams|workflows)/([^/]+)/runs/?$")
 

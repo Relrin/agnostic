@@ -9,11 +9,10 @@ import {
   type RoleOut,
 } from "@agnostic/api";
 import { ORG_ROLE_LABELS, STALE_TIME, useCan, useInstances, withQueryFn } from "@agnostic/core";
-import { Avatar, EmptyState, ErrorState, LoadingRows, PageIntro, cn } from "@agnostic/ui";
+import { Avatar, EmptyState, ErrorState, InfoTip, LoadingRows, PageActions, cn } from "@agnostic/ui";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
-import { Lock } from "lucide-react";
-import type { ReactNode } from "react";
+import { useId, type ReactNode } from "react";
 
 import { NewRoleDialog } from "./role-dialogs";
 import { RoleEditor } from "./role-editor";
@@ -25,115 +24,65 @@ function isOrgRole(value: string | undefined): value is OrgRoleId {
   return (ORG_ROLE_IDS as readonly (string | undefined)[]).includes(value);
 }
 
-function NavLabel({ children }: { children: ReactNode }) {
+function NavLabel({ id, info, children }: { id: string; info?: ReactNode; children: ReactNode }) {
   return (
-    <h2 className="px-2 pt-3 pb-1 font-mono text-[10.5px] font-medium tracking-[0.08em] text-fg-muted uppercase">
-      {children}
-    </h2>
+    <div className="flex items-center gap-2 px-2 pt-4 pb-1 first:pt-0">
+      <h2 id={id} className="eyebrow text-fg-muted">
+        {children}
+      </h2>
+      {info}
+    </div>
   );
 }
 
-function NavItem({
-  id,
-  selected,
-  icon,
-  name,
-  count,
-  countLabel,
-}: {
-  id: string;
-  selected: boolean;
-  icon: ReactNode;
-  name: string;
-  count: number | undefined;
-  countLabel: string;
-}) {
+function NavItem({ id, selected, name }: { id: string; selected: boolean; name: string }) {
   return (
     <li>
       <Link
         to={PATH}
         search={{ role: id }}
         aria-current={selected ? "page" : undefined}
-        aria-label={count === undefined ? name : `${name}, ${String(count)} ${countLabel}`}
         className={cn(
-          "flex h-7 items-center gap-2 rounded-control px-2 text-[13px] text-fg-secondary hover:bg-surface-hover hover:text-fg",
+          "flex h-8 items-center rounded-control px-2 text-[13px] text-fg-secondary hover:bg-surface-hover hover:text-fg",
           selected && "bg-surface-hover text-fg-active",
         )}
       >
-        {icon}
         <span className="min-w-0 flex-1 truncate">{name}</span>
-        {count !== undefined && (
-          <span aria-hidden className="font-mono text-[11.5px] text-fg-muted tabular-nums">
-            {count}
-          </span>
-        )}
       </Link>
     </li>
   );
 }
 
-function RolesNav({
-  roles,
-  members,
-  selected,
-  canWrite,
-  onCreated,
-}: {
-  roles: readonly RoleOut[];
-  members: readonly MemberOut[] | undefined;
-  selected: string | undefined;
-  canWrite: boolean;
-  onCreated: (id: string) => void;
-}) {
-  const orgCount = (id: OrgRoleId) => members?.filter((member) => member.org_role === id).length;
+function RolesNav({ roles, selected }: { roles: readonly RoleOut[]; selected: string | undefined }) {
+  const orgId = useId();
+  const accessId = useId();
   return (
     <nav
       aria-label="Roles"
-      className="flex w-full shrink-0 flex-col gap-0.5 overflow-y-auto border-border-subtle p-3 lg:w-[230px] lg:border-r"
+      className="flex w-full shrink-0 flex-col gap-0.5 overflow-y-auto border-border-subtle px-3 py-4 lg:w-[230px] lg:border-r"
     >
-      <NavLabel>Org roles</NavLabel>
-      <ul className="flex flex-col gap-0.5">
+      <NavLabel
+        id={orgId}
+        info={
+          <InfoTip label="About org roles and access roles">
+            Org roles are built in and cover the control plane. Access roles are yours and apply per AgentOS
+            instance; saving one updates everyone holding it on their next request.
+          </InfoTip>
+        }
+      >
+        Org roles
+      </NavLabel>
+      <ul aria-labelledby={orgId} className="flex flex-col gap-0.5">
         {ORG_ROLE_IDS.map((id) => (
-          <NavItem
-            key={id}
-            id={id}
-            selected={selected === id}
-            icon={<Lock aria-hidden className="size-3.5 shrink-0 text-fg-muted" />}
-            name={ORG_ROLE_LABELS[id]}
-            count={orgCount(id)}
-            countLabel={orgCount(id) === 1 ? "member" : "members"}
-          />
+          <NavItem key={id} id={id} selected={selected === id} name={ORG_ROLE_LABELS[id]} />
         ))}
       </ul>
-      <NavLabel>Access roles</NavLabel>
-      <ul className="flex flex-col gap-0.5">
+      <NavLabel id={accessId}>Access roles</NavLabel>
+      <ul aria-labelledby={accessId} className="flex flex-col gap-0.5">
         {roles.map((role) => (
-          <NavItem
-            key={role.id}
-            id={role.id}
-            selected={selected === role.id}
-            icon={
-              <span
-                aria-hidden
-                className="size-2 shrink-0 rounded-full"
-                style={{ backgroundColor: role.color }}
-              />
-            }
-            name={role.name}
-            count={role.people}
-            countLabel={role.people === 1 ? "person" : "people"}
-          />
+          <NavItem key={role.id} id={role.id} selected={selected === role.id} name={role.name} />
         ))}
       </ul>
-      {canWrite && (
-        <div className="pt-2">
-          <NewRoleDialog roles={roles} onCreated={onCreated} />
-        </div>
-      )}
-      <p className="px-2 pt-4 text-[12px] text-fg-muted">
-        Org roles are built in and cover the control plane. Access roles are yours and apply per AgentOS
-        instance.
-      </p>
     </nav>
   );
 }
@@ -143,24 +92,20 @@ function OrgRolePanel({ id, members }: { id: OrgRoleId; members: readonly Member
   const holders = members?.filter((member) => member.org_role === id) ?? [];
   const scopes = ORG_ROLE_SCOPES[id];
   return (
-    <div className="flex min-w-0 flex-1 flex-col gap-5 overflow-y-auto px-6 pt-5 pb-8">
+    <div className="flex min-w-0 flex-1 flex-col gap-6 overflow-y-auto px-6 pt-6 pb-8">
       <div className="flex flex-col gap-1.5">
         <div className="flex items-center gap-2">
-          <Lock aria-hidden className="size-4 text-fg-muted" />
-          <h2 className="text-[20px] font-semibold">{ORG_ROLE_LABELS[id]}</h2>
+          <h1 className="text-[24px] leading-8 font-medium tracking-[-0.01em]">{ORG_ROLE_LABELS[id]}</h1>
+          <InfoTip label={`About the ${ORG_ROLE_LABELS[id]} role`}>{ORG_ROLE_SUMMARY[id]}</InfoTip>
         </div>
-        <p className="max-w-[640px] text-[13.5px] text-fg-secondary">{ORG_ROLE_SUMMARY[id]}</p>
-        <p className="text-[12.5px] text-fg-muted">
+        <p className="text-[13px] text-fg-secondary">
           Built in and read-only. Change someone&apos;s org role in{" "}
-          <Link to="/access/people" className="text-info hover:underline">
-            People & groups
-          </Link>
-          .
+          <Link to="/access/people">People & groups</Link>.
         </p>
       </div>
       {scopes && (
         <section aria-label="Control-plane scopes" className="flex flex-col gap-2">
-          <h3 className="text-[13.5px] font-semibold">Control-plane scopes</h3>
+          <h2 className="text-[14px] font-medium">Control-plane scopes</h2>
           <div className="flex flex-wrap gap-1.5">
             {scopes.map((scope) => (
               <code
@@ -174,7 +119,7 @@ function OrgRolePanel({ id, members }: { id: OrgRoleId; members: readonly Member
         </section>
       )}
       <section aria-label="Members" className="flex flex-col gap-2">
-        <h3 className="text-[13.5px] font-semibold">{plural(holders.length, "member")}</h3>
+        <h2 className="text-[14px] font-medium">{plural(holders.length, "member")}</h2>
         {holders.length === 0 ? (
           <p className="text-[13px] text-fg-muted">Nobody has this org role.</p>
         ) : (
@@ -257,23 +202,14 @@ export function RolesPage() {
   }
 
   return (
-    <div className="flex h-full min-h-0 flex-col">
-      <div className="border-b border-border-subtle px-6 pt-5 pb-4">
-        <PageIntro title="Roles & permissions">
-          Access roles grant AgentOS scopes on the instances they are bound on; saving a role updates everyone
-          holding it on their next request.
-        </PageIntro>
-      </div>
-      <div className="flex min-h-0 flex-1 flex-col overflow-y-auto lg:flex-row lg:overflow-hidden">
-        <RolesNav
-          roles={list}
-          members={members.data}
-          selected={selected}
-          canWrite={canWrite}
-          onCreated={select}
-        />
-        {body}
-      </div>
+    <div className="flex h-full min-h-0 flex-col overflow-y-auto lg:flex-row lg:overflow-hidden">
+      {canWrite && (
+        <PageActions>
+          <NewRoleDialog roles={list} onCreated={select} />
+        </PageActions>
+      )}
+      <RolesNav roles={list} selected={selected} />
+      {body}
     </div>
   );
 }

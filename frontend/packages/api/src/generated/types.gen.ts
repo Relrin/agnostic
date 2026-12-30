@@ -1585,6 +1585,40 @@ export type BodyAssistantAskQuestion = {
 };
 
 /**
+ * Body_context_upload_files
+ */
+export type BodyContextUploadFiles = {
+    /**
+     * Directory
+     *
+     * Folder to upload into; the root when empty
+     */
+    directory?: string;
+    /**
+     * Files
+     *
+     * Text files, each within the upload size limit
+     */
+    files: Array<Blob | File>;
+    /**
+     * Namespace
+     */
+    namespace: string;
+    /**
+     * Overwrite
+     *
+     * Replace files that exist instead of skipping them
+     */
+    overwrite?: boolean;
+    /**
+     * User Id
+     *
+     * User partition (admins only)
+     */
+    user_id?: string | null;
+};
+
+/**
  * BreakGlassUserOut
  */
 export type BreakGlassUserOut = {
@@ -3122,9 +3156,21 @@ export type ConfigOut = {
      */
     agents: Array<unknown>;
     /**
+     * Authorization Enabled
+     *
+     * The runtime verifies JWTs and enforces scopes (its ``auth_mode`` is jwt); None until probed
+     */
+    authorization_enabled: boolean | null;
+    /**
      * Available Models
      */
     available_models: Array<unknown>;
+    /**
+     * Database Details
+     *
+     * Each database with the sections and tables using it
+     */
+    database_details: Array<DatabaseOut>;
     /**
      * Databases
      */
@@ -3133,6 +3179,12 @@ export type ConfigOut = {
      * Description
      */
     description: string | null;
+    /**
+     * Excluded Route Paths
+     *
+     * Paths the runtime serves without a token; None when the runtime doesn't report them
+     */
+    excluded_route_paths: Array<string> | null;
     /**
      * Fetched At
      */
@@ -3724,6 +3776,70 @@ export type CountsOut = {
 };
 
 /**
+ * CrawlIn
+ */
+export type CrawlIn = {
+    /**
+     * Chunker
+     */
+    chunker?: string | null;
+    /**
+     * Description
+     */
+    description?: string | null;
+    /**
+     * Levels
+     *
+     * Levels of same-site links to follow; 0 reads only the page
+     */
+    levels?: number;
+    /**
+     * Metadata
+     */
+    metadata?: {
+        [key: string]: unknown;
+    } | null;
+    /**
+     * Name
+     */
+    name?: string | null;
+    /**
+     * Url
+     *
+     * The page to start from (http or https)
+     */
+    url: string;
+};
+
+/**
+ * CrawlOut
+ */
+export type CrawlOut = {
+    /**
+     * Id
+     *
+     * The content row; poll GET /knowledge/content/{id}/status
+     */
+    id: string;
+    /**
+     * Levels
+     */
+    levels: number;
+    /**
+     * Max Pages
+     */
+    max_pages: number;
+    /**
+     * Name
+     */
+    name: string;
+    /**
+     * Status
+     */
+    status: string;
+};
+
+/**
  * CreateIn
  */
 export type CreateIn = {
@@ -3852,6 +3968,36 @@ export type DataSubjectOut = {
      * User Id
      */
     user_id: string;
+};
+
+/**
+ * DatabaseOut
+ *
+ * One database id from ``/config``, with the features that store data in it and the tables they report.
+ */
+export type DatabaseOut = {
+    /**
+     * Domains
+     *
+     * Sections that use it, e.g. ["session", "memory", "traces"]
+     */
+    domains: Array<string>;
+    /**
+     * Id
+     */
+    id: string;
+    /**
+     * Os Database
+     *
+     * The OS-level database (``os_database``)
+     */
+    os_database: boolean;
+    /**
+     * Tables
+     *
+     * Table names the runtime reports for it, sorted
+     */
+    tables: Array<string>;
 };
 
 /**
@@ -5415,6 +5561,148 @@ export type FileReaderOut = {
 };
 
 /**
+ * FileWriteSupportOut
+ */
+export type FileWriteSupportOut = {
+    /**
+     * Max Upload Bytes
+     */
+    max_upload_bytes: number;
+    /**
+     * Max Upload Files
+     */
+    max_upload_files: number;
+    /**
+     * Reason
+     *
+     * Why not, in a sentence
+     */
+    reason: string | null;
+    /**
+     * Writable
+     *
+     * The instance takes uploads and you hold filesystem:write there
+     */
+    writable: boolean;
+};
+
+/**
+ * FolderIn
+ */
+export type FolderIn = {
+    /**
+     * Namespace
+     */
+    namespace: string;
+    /**
+     * Path
+     *
+     * Relative folder path inside the filesystem
+     */
+    path: string;
+    /**
+     * User Id
+     *
+     * User partition (admins only); the shared one when empty
+     */
+    user_id?: string | null;
+};
+
+/**
+ * FormatIn
+ */
+export type FormatIn = {
+    /**
+     * Code
+     */
+    code: string;
+    /**
+     * Component Id
+     */
+    component_id?: string | null;
+    kind: KindIn;
+};
+
+/**
+ * FormatOut
+ */
+export type FormatOut = {
+    /**
+     * Code
+     *
+     * The formatted code; the input unchanged when ruff couldn't run.
+     */
+    code: string;
+    /**
+     * Error
+     */
+    error: string | null;
+    ruff: RuffOut;
+};
+
+/**
+ * FreezeStepIn
+ */
+export type FreezeStepIn = {
+    /**
+     * Output
+     *
+     * What the step returns instead of running.
+     */
+    output: string;
+    /**
+     * Run Id
+     *
+     * The test run the output came from.
+     */
+    run_id?: string | null;
+    /**
+     * Version
+     */
+    version: number;
+};
+
+/**
+ * FrozenStepOut
+ */
+export type FrozenStepOut = {
+    /**
+     * Frozen At
+     */
+    frozen_at: string | null;
+    /**
+     * Frozen By
+     */
+    frozen_by: string | null;
+    /**
+     * Output
+     */
+    output: string;
+    /**
+     * Run Id
+     */
+    run_id: string | null;
+    /**
+     * Step
+     */
+    step: string;
+};
+
+/**
+ * FrozenStepsOut
+ */
+export type FrozenStepsOut = {
+    /**
+     * Steps
+     */
+    steps: Array<FrozenStepOut>;
+    /**
+     * Version
+     */
+    version: number;
+};
+
+/**
  * FunctionOut
  */
 export type FunctionOut = {
@@ -6837,6 +7125,12 @@ export type KnowledgeBasesOut = {
      * Bases
      */
     bases: Array<KnowledgeBaseOut>;
+    /**
+     * Crawl
+     *
+     * The instance can follow a URL's same-site links (POST …/knowledge/crawl, agnostic-bridge)
+     */
+    crawl?: boolean;
 };
 
 /**
@@ -11950,6 +12244,28 @@ export type StepStatsOut = {
 };
 
 /**
+ * StepTestRunIn
+ */
+export type StepTestRunIn = {
+    /**
+     * Message
+     *
+     * The step's input; without one, the output of the nearest earlier frozen step.
+     */
+    message?: string | null;
+    /**
+     * Session Id
+     */
+    session_id?: string | null;
+    /**
+     * Version
+     *
+     * The draft whose step runs.
+     */
+    version: number;
+};
+
+/**
  * StepUpOut
  */
 export type StepUpOut = {
@@ -12823,6 +13139,39 @@ export type UnreadOut = {
 };
 
 /**
+ * UploadOut
+ */
+export type UploadOut = {
+    /**
+     * Files
+     */
+    files: Array<UploadResultOut>;
+};
+
+/**
+ * UploadResultOut
+ */
+export type UploadResultOut = {
+    /**
+     * Error
+     *
+     * Why this file wasn't written (it exists, it's too large…)
+     */
+    error: string | null;
+    /**
+     * Name
+     *
+     * The file name as uploaded
+     */
+    name: string;
+    /**
+     * Path
+     */
+    path: string | null;
+    written: WrittenFileOut | null;
+};
+
+/**
  * UsedByOut
  */
 export type UsedByOut = {
@@ -13200,6 +13549,34 @@ export type WriteCheckOut = {
      * Ok
      */
     ok: boolean;
+};
+
+/**
+ * WrittenFileOut
+ */
+export type WrittenFileOut = {
+    /**
+     * Path
+     */
+    path: string;
+    /**
+     * Size Bytes
+     */
+    size_bytes: number;
+    /**
+     * Updated At
+     *
+     * Epoch seconds
+     */
+    updated_at: number | null;
+    /**
+     * User Id
+     */
+    user_id: string | null;
+    /**
+     * Version
+     */
+    version: number | null;
 };
 
 /**
@@ -18511,6 +18888,40 @@ export type EvalsListEvaluationsResponses = {
 
 export type EvalsListEvaluationsResponse = EvalsListEvaluationsResponses[keyof EvalsListEvaluationsResponses];
 
+export type ContextCreateFolderData = {
+    body: FolderIn;
+    path: {
+        /**
+         * Instance
+         */
+        instance: string;
+    };
+    query?: never;
+    url: '/api/v1/instances/{instance}/files/folders';
+};
+
+export type ContextCreateFolderErrors = {
+    /**
+     * Client error
+     */
+    '4XX': Problem;
+    /**
+     * Server error
+     */
+    '5XX': Problem;
+};
+
+export type ContextCreateFolderError = ContextCreateFolderErrors[keyof ContextCreateFolderErrors];
+
+export type ContextCreateFolderResponses = {
+    /**
+     * Successful Response
+     */
+    201: WrittenFileOut;
+};
+
+export type ContextCreateFolderResponse = ContextCreateFolderResponses[keyof ContextCreateFolderResponses];
+
 export type ContextFileProvenanceData = {
     body?: never;
     path: {
@@ -18553,6 +18964,74 @@ export type ContextFileProvenanceResponses = {
 };
 
 export type ContextFileProvenanceResponse = ContextFileProvenanceResponses[keyof ContextFileProvenanceResponses];
+
+export type ContextUploadFilesData = {
+    body: BodyContextUploadFiles;
+    path: {
+        /**
+         * Instance
+         */
+        instance: string;
+    };
+    query?: never;
+    url: '/api/v1/instances/{instance}/files/uploads';
+};
+
+export type ContextUploadFilesErrors = {
+    /**
+     * Client error
+     */
+    '4XX': Problem;
+    /**
+     * Server error
+     */
+    '5XX': Problem;
+};
+
+export type ContextUploadFilesError = ContextUploadFilesErrors[keyof ContextUploadFilesErrors];
+
+export type ContextUploadFilesResponses = {
+    /**
+     * Successful Response
+     */
+    201: UploadOut;
+};
+
+export type ContextUploadFilesResponse = ContextUploadFilesResponses[keyof ContextUploadFilesResponses];
+
+export type ContextFileWriteSupportData = {
+    body?: never;
+    path: {
+        /**
+         * Instance
+         */
+        instance: string;
+    };
+    query?: never;
+    url: '/api/v1/instances/{instance}/files/write-support';
+};
+
+export type ContextFileWriteSupportErrors = {
+    /**
+     * Client error
+     */
+    '4XX': Problem;
+    /**
+     * Server error
+     */
+    '5XX': Problem;
+};
+
+export type ContextFileWriteSupportError = ContextFileWriteSupportErrors[keyof ContextFileWriteSupportErrors];
+
+export type ContextFileWriteSupportResponses = {
+    /**
+     * Successful Response
+     */
+    200: FileWriteSupportOut;
+};
+
+export type ContextFileWriteSupportResponse = ContextFileWriteSupportResponses[keyof ContextFileWriteSupportResponses];
 
 export type InstancesGetHealthData = {
     body?: never;
@@ -18788,6 +19267,45 @@ export type ContextKnowledgeContentResponses = {
 };
 
 export type ContextKnowledgeContentResponse = ContextKnowledgeContentResponses[keyof ContextKnowledgeContentResponses];
+
+export type ContextCrawlUrlData = {
+    body: CrawlIn;
+    path: {
+        /**
+         * Instance
+         */
+        instance: string;
+    };
+    query?: {
+        /**
+         * Knowledge Id
+         */
+        knowledge_id?: string | null;
+    };
+    url: '/api/v1/instances/{instance}/knowledge/crawl';
+};
+
+export type ContextCrawlUrlErrors = {
+    /**
+     * Client error
+     */
+    '4XX': Problem;
+    /**
+     * Server error
+     */
+    '5XX': Problem;
+};
+
+export type ContextCrawlUrlError = ContextCrawlUrlErrors[keyof ContextCrawlUrlErrors];
+
+export type ContextCrawlUrlResponses = {
+    /**
+     * Successful Response
+     */
+    202: CrawlOut;
+};
+
+export type ContextCrawlUrlResponse = ContextCrawlUrlResponses[keyof ContextCrawlUrlResponses];
 
 export type ContextLearningCountsData = {
     body?: never;
@@ -20690,6 +21208,49 @@ export type StudioDiffVersionsResponses = {
 
 export type StudioDiffVersionsResponse = StudioDiffVersionsResponses[keyof StudioDiffVersionsResponses];
 
+export type StudioGetFrozenStepsData = {
+    body?: never;
+    path: {
+        /**
+         * Instance
+         */
+        instance: string;
+        /**
+         * Component Id
+         */
+        component_id: string;
+    };
+    query: {
+        /**
+         * Version
+         */
+        version: number;
+    };
+    url: '/api/v1/instances/{instance}/studio/components/{component_id}/frozen-steps';
+};
+
+export type StudioGetFrozenStepsErrors = {
+    /**
+     * Client error
+     */
+    '4XX': Problem;
+    /**
+     * Server error
+     */
+    '5XX': Problem;
+};
+
+export type StudioGetFrozenStepsError = StudioGetFrozenStepsErrors[keyof StudioGetFrozenStepsErrors];
+
+export type StudioGetFrozenStepsResponses = {
+    /**
+     * Successful Response
+     */
+    200: FrozenStepsOut;
+};
+
+export type StudioGetFrozenStepsResponse = StudioGetFrozenStepsResponses[keyof StudioGetFrozenStepsResponses];
+
 export type StudioListPromotionsData = {
     body?: never;
     path: {
@@ -20979,6 +21540,135 @@ export type StudioStepStatsResponses = {
 
 export type StudioStepStatsResponse = StudioStepStatsResponses[keyof StudioStepStatsResponses];
 
+export type StudioUnfreezeStepData = {
+    body?: never;
+    path: {
+        /**
+         * Instance
+         */
+        instance: string;
+        /**
+         * Component Id
+         */
+        component_id: string;
+        /**
+         * Step
+         */
+        step: string;
+    };
+    query: {
+        /**
+         * Version
+         */
+        version: number;
+    };
+    url: '/api/v1/instances/{instance}/studio/components/{component_id}/steps/{step}/frozen';
+};
+
+export type StudioUnfreezeStepErrors = {
+    /**
+     * Client error
+     */
+    '4XX': Problem;
+    /**
+     * Server error
+     */
+    '5XX': Problem;
+};
+
+export type StudioUnfreezeStepError = StudioUnfreezeStepErrors[keyof StudioUnfreezeStepErrors];
+
+export type StudioUnfreezeStepResponses = {
+    /**
+     * Successful Response
+     */
+    200: FrozenStepsOut;
+};
+
+export type StudioUnfreezeStepResponse = StudioUnfreezeStepResponses[keyof StudioUnfreezeStepResponses];
+
+export type StudioFreezeStepData = {
+    body: FreezeStepIn;
+    path: {
+        /**
+         * Instance
+         */
+        instance: string;
+        /**
+         * Component Id
+         */
+        component_id: string;
+        /**
+         * Step
+         */
+        step: string;
+    };
+    query?: never;
+    url: '/api/v1/instances/{instance}/studio/components/{component_id}/steps/{step}/frozen';
+};
+
+export type StudioFreezeStepErrors = {
+    /**
+     * Client error
+     */
+    '4XX': Problem;
+    /**
+     * Server error
+     */
+    '5XX': Problem;
+};
+
+export type StudioFreezeStepError = StudioFreezeStepErrors[keyof StudioFreezeStepErrors];
+
+export type StudioFreezeStepResponses = {
+    /**
+     * Successful Response
+     */
+    200: FrozenStepsOut;
+};
+
+export type StudioFreezeStepResponse = StudioFreezeStepResponses[keyof StudioFreezeStepResponses];
+
+export type StudioStepTestRunData = {
+    body: StepTestRunIn;
+    path: {
+        /**
+         * Instance
+         */
+        instance: string;
+        /**
+         * Component Id
+         */
+        component_id: string;
+        /**
+         * Step
+         */
+        step: string;
+    };
+    query?: never;
+    url: '/api/v1/instances/{instance}/studio/components/{component_id}/steps/{step}/test-runs';
+};
+
+export type StudioStepTestRunErrors = {
+    /**
+     * Client error
+     */
+    '4XX': Problem;
+    /**
+     * Server error
+     */
+    '5XX': Problem;
+};
+
+export type StudioStepTestRunError = StudioStepTestRunErrors[keyof StudioStepTestRunErrors];
+
+export type StudioStepTestRunResponses = {
+    /**
+     * Successful Response
+     */
+    200: unknown;
+};
+
 export type StudioTestRunData = {
     body: TestRunIn;
     path: {
@@ -21014,6 +21704,40 @@ export type StudioTestRunResponses = {
      */
     200: unknown;
 };
+
+export type StudioFormatCodeData = {
+    body: FormatIn;
+    path: {
+        /**
+         * Instance
+         */
+        instance: string;
+    };
+    query?: never;
+    url: '/api/v1/instances/{instance}/studio/format';
+};
+
+export type StudioFormatCodeErrors = {
+    /**
+     * Client error
+     */
+    '4XX': Problem;
+    /**
+     * Server error
+     */
+    '5XX': Problem;
+};
+
+export type StudioFormatCodeError = StudioFormatCodeErrors[keyof StudioFormatCodeErrors];
+
+export type StudioFormatCodeResponses = {
+    /**
+     * Successful Response
+     */
+    200: FormatOut;
+};
+
+export type StudioFormatCodeResponse = StudioFormatCodeResponses[keyof StudioFormatCodeResponses];
 
 export type StudioParseCodeData = {
     body: ParseIn;

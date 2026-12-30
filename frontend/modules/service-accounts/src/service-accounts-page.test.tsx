@@ -56,47 +56,90 @@ describe("ServiceAccountsPage", () => {
     const table = await screen.findByRole("table", { name: "Service accounts" });
     const rows = within(table).getAllByRole("row");
     expect(rows).toHaveLength(4);
+    expect(within(table).queryByRole("columnheader", { name: "Created by" })).not.toBeInTheDocument();
 
-    const zendesk = within(table).getByText("sa:zendesk-bridge").closest("tr");
-    expect(zendesk).not.toBeNull();
-    const zendeskRow = within(zendesk as HTMLElement);
-    expect(zendeskRow.getByText("Custom scopes")).toBeInTheDocument();
-    expect(zendeskRow.getByText("privileged")).toBeInTheDocument();
-    expect(zendeskRow.getByText("prod-agentos")).toBeInTheDocument();
-    expect(zendeskRow.getByText("Dana Okafor")).toBeInTheDocument();
-    expect(zendeskRow.getByText("No expiry")).toHaveClass("text-warning");
+    const row = (name: string) => {
+      const found = within(table).getByRole("button", { name }).closest("tr");
+      if (!found) throw new Error(`The ${name} row is missing`);
+      return within(found);
+    };
+    const zendesk = row("zendesk-bridge");
+    expect(zendesk.getByText("Privileged")).toBeInTheDocument();
+    await waitFor(() => {
+      expect(zendesk.getByText("prod-agentos")).toHaveClass("text-warning");
+    });
+    expect(zendesk.queryByText("Dana Okafor")).not.toBeInTheDocument();
+    expect(zendesk.getByText("No expiry")).toHaveClass("text-warning");
 
-    const slack = within(within(table).getByText("sa:slack-bot").closest("tr") as HTMLElement);
-    expect(slack.getByText("Access role: Viewer + 1 scope")).toBeInTheDocument();
     // Ten days left: under the two-week warning.
-    expect(slack.getByText(/\d{4}$/)).toHaveClass("text-warning");
+    expect(row("slack-bot").getByText(/\d{4}$/)).toHaveClass("text-warning");
 
-    const ci = within(within(table).getByText("sa:ci-evals").closest("tr") as HTMLElement);
-    expect(ci.getByText("staging-agentos")).toBeInTheDocument();
+    const ci = row("ci-evals");
+    expect(ci.getByText("staging-agentos")).toHaveClass("text-info");
     expect(ci.getByText(/\d{4}$/)).toHaveClass("text-fg-secondary");
 
     expect(screen.getByText(/Scoped service accounts can't resolve approvals/)).toBeInTheDocument();
     expect(screen.getByText("3 accounts · 4 active tokens")).toBeInTheDocument();
   });
 
+  it("selects the first account without an ?account and docks its details", async () => {
+    renderPage(ServiceAccountsPage, { path: PATH });
+    const table = await screen.findByRole("table", { name: "Service accounts" });
+    const first = within(table).getAllByRole("row")[1];
+    if (!first) throw new Error("No rows");
+    const name = within(first).getAllByRole("button")[0]?.textContent ?? "";
+    expect(first).toHaveAttribute("aria-selected", "true");
+    const aside = await screen.findByRole("complementary", { name: `${name} details` });
+    expect(await within(aside).findByRole("heading", { name })).toBeInTheDocument();
+  });
+
   it("opens an account with its scopes, isolation note and tokens", async () => {
     const user = userEvent.setup();
     renderPage(ServiceAccountsPage, { path: PATH });
     await user.click(await screen.findByRole("button", { name: "zendesk-bridge" }));
-    const aside = await screen.findByRole("complementary", { name: "Service account details" });
+    const aside = await screen.findByRole("complementary", { name: "zendesk-bridge details" });
     expect(await within(aside).findByRole("heading", { name: "zendesk-bridge" })).toBeInTheDocument();
-    expect(within(aside).getByText("agents:support-triage:run")).toBeInTheDocument();
-    expect(within(aside).getByText("sessions:write")).toHaveClass("text-danger");
+    const scopes = within(aside).getByRole("list", { name: "Scopes" });
+    expect(scopes).toHaveClass("font-mono");
+    expect(within(scopes).getByText("agents:support-triage:run")).toBeInTheDocument();
+    expect(within(scopes).getByText("sessions:write")).toHaveClass("text-danger");
+    expect(within(aside).getByText("Custom scopes")).toBeInTheDocument();
     expect(within(aside).getByText(/Sends user_id per request/)).toBeInTheDocument();
 
     const native = within(aside).getByRole("list", { name: "Native · per instance" });
     const active = within(native).getByRole("listitem", { name: "Token agno_pat_7Hq2" });
-    expect(within(active).getByText("ACTIVE")).toBeInTheDocument();
+    expect(within(active).getByText("Active")).toBeInTheDocument();
     const revoked = within(native).getByRole("listitem", { name: "Token agno_pat_3Lw9" });
-    expect(within(revoked).getByText("REVOKED")).toBeInTheDocument();
+    expect(within(revoked).getByText("Revoked")).toBeInTheDocument();
     expect(within(revoked).queryByRole("button", { name: /Rotate/ })).not.toBeInTheDocument();
     const gateway = within(aside).getByRole("list", { name: "Gateway" });
     expect(within(gateway).getByText(/from 10\.0\.4\.12/)).toBeInTheDocument();
+  });
+
+  it("labels each scope with its source when a role and extras mix", async () => {
+    renderPage(ServiceAccountsPage, { path: PATH, url: `${PATH}?account=slack-bot` });
+    const aside = await screen.findByRole("complementary", { name: "slack-bot details" });
+    const scopes = await within(aside).findByRole("list", { name: "Scopes" });
+    expect(within(scopes).getAllByText("Viewer role").length).toBeGreaterThan(0);
+    expect(within(scopes).getAllByText("Extra")).toHaveLength(1);
+  });
+
+  it("opens the create form in place of the details, focused on Name, and cancels back", async () => {
+    const user = userEvent.setup();
+    renderPage(ServiceAccountsPage, { path: PATH });
+    await screen.findByRole("complementary", { name: /details$/ });
+    const button = screen.getByRole("button", { name: "New service account" });
+    await user.click(button);
+    const aside = await screen.findByRole("complementary", { name: "New service account" });
+    expect(screen.queryByRole("complementary", { name: /details$/ })).not.toBeInTheDocument();
+    const form = within(aside).getByRole("form", { name: "New service account" });
+    expect(within(form).getByLabelText("Name")).toHaveFocus();
+    await user.click(within(aside).getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("complementary", { name: "New service account" })).not.toBeInTheDocument();
+    expect(await screen.findByRole("complementary", { name: /details$/ })).toBeInTheDocument();
+    await waitFor(() => {
+      expect(button).toHaveFocus();
+    });
   });
 
   it("creates a custom-scope account and shows each token once", async () => {
@@ -125,8 +168,9 @@ describe("ServiceAccountsPage", () => {
     });
     expect(within(form).getByText(/--kind gateway/)).toBeInTheDocument();
 
-    await user.click(within(form).getByRole("button", { name: "Create and show tokens" }));
-    const shown = await screen.findByRole("region", { name: "New tokens" });
+    await user.click(screen.getByRole("button", { name: "Create and show tokens" }));
+    const shown = await screen.findByRole("complementary", { name: "Token created" });
+    expect(within(shown).getByRole("heading", { name: "Copy the tokens now" })).toHaveFocus();
     expect(sent).toEqual([
       {
         name: "airflow-nightly",
@@ -140,8 +184,8 @@ describe("ServiceAccountsPage", () => {
       },
     ]);
 
-    expect(within(shown).getByText("sa:airflow-nightly created")).toBeInTheDocument();
-    expect(within(shown).getByText("They won't be shown again")).toBeInTheDocument();
+    expect(within(shown).getByText(/was created\. Each token is shown only once/)).toBeInTheDocument();
+    expect(within(shown).getAllByRole("button", { name: /^Copy token/ })).toHaveLength(3);
     expect(within(shown).getByText("Native · prod-agentos")).toBeInTheDocument();
     expect(within(shown).getByText("Native · staging-agentos")).toBeInTheDocument();
     expect(within(shown).getByText("Gateway")).toBeInTheDocument();
@@ -151,10 +195,13 @@ describe("ServiceAccountsPage", () => {
 
     await user.click(within(shown).getByRole("button", { name: "I've stored it" }));
     await waitFor(() => {
-      expect(screen.queryByRole("region", { name: "New tokens" })).not.toBeInTheDocument();
+      expect(screen.queryByRole("complementary", { name: "Token created" })).not.toBeInTheDocument();
     });
-    const aside = await screen.findByRole("complementary", { name: "Service account details" });
-    expect(await within(aside).findByRole("heading", { name: "airflow-nightly" })).toBeInTheDocument();
+    const aside = await screen.findByRole("complementary", { name: "airflow-nightly details" });
+    const heading = await within(aside).findByRole("heading", { name: "airflow-nightly" });
+    await waitFor(() => {
+      expect(heading).toHaveFocus();
+    });
   });
 
   it("needs an explicit confirmation for privileged scopes", async () => {
@@ -169,7 +216,7 @@ describe("ServiceAccountsPage", () => {
     const alert = within(form).getByRole("alert");
     expect(alert).toHaveTextContent("Privileged scopes");
     expect(alert).toHaveTextContent("service_accounts:write lets this token mint new tokens.");
-    const submit = within(form).getByRole("button", { name: "Create and show token" });
+    const submit = screen.getByRole("button", { name: "Create and show token" });
     expect(submit).toBeDisabled();
     await waitFor(() => {
       expect(within(form).getByText(/--yes-privileged/)).toBeInTheDocument();
@@ -178,7 +225,7 @@ describe("ServiceAccountsPage", () => {
     await user.click(within(form).getByLabelText("I understand this account gets privileged scopes"));
     expect(submit).toBeEnabled();
     await user.click(submit);
-    expect(await screen.findByRole("region", { name: "New tokens" })).toBeInTheDocument();
+    expect(await screen.findByRole("complementary", { name: "Token created" })).toBeInTheDocument();
     expect(sent).toEqual([
       expect.objectContaining({ scopes: ["service_accounts:write"], confirm_privileged: true }),
     ]);
@@ -207,21 +254,21 @@ describe("ServiceAccountsPage", () => {
     await user.type(within(form).getByLabelText("Name"), "reader");
     await user.click(within(form).getByRole("checkbox", { name: "prod-agentos" }));
     await user.click(await within(form).findByRole("checkbox", { name: "agents:read" }));
-    const submit = within(form).getByRole("button", { name: "Create and show token" });
+    const submit = screen.getByRole("button", { name: "Create and show token" });
     await user.click(submit);
 
     expect(await within(form).findByRole("alert")).toHaveTextContent("agents:read");
     expect(submit).toBeDisabled();
     await user.click(within(form).getByLabelText("I understand this account gets privileged scopes"));
     await user.click(submit);
-    expect(await screen.findByRole("region", { name: "New tokens" })).toBeInTheDocument();
+    expect(await screen.findByRole("complementary", { name: "Token created" })).toBeInTheDocument();
   });
 
   it("rotates a gateway token and keeps the old one for 24 h", async () => {
     const user = userEvent.setup();
     const sent = capture(`${API}/service-accounts/:account/tokens`);
     renderPage(ServiceAccountsPage, { path: PATH, url: `${PATH}?account=zendesk-bridge` });
-    const aside = await screen.findByRole("complementary", { name: "Service account details" });
+    const aside = await screen.findByRole("complementary", { name: "zendesk-bridge details" });
     await user.click(await within(aside).findByRole("button", { name: "Rotate agn_pat_Qm4x" }));
 
     const dialog = await screen.findByRole("dialog", { name: "Rotate agn_pat_Qm4x…?" });
@@ -237,7 +284,7 @@ describe("ServiceAccountsPage", () => {
 
     const gateway = within(aside).getByRole("list", { name: "Gateway" });
     const old = within(gateway).getByRole("listitem", { name: "Token agn_pat_Qm4x" });
-    expect(within(old).getByText("ROTATING OUT")).toBeInTheDocument();
+    expect(within(old).getByText("Rotating out")).toBeInTheDocument();
     expect(within(old).getByRole("button", { name: "Revoke agn_pat_Qm4x" })).toHaveTextContent("Revoke now");
     expect(within(gateway).getAllByRole("listitem")).toHaveLength(2);
   });
@@ -245,11 +292,16 @@ describe("ServiceAccountsPage", () => {
   it("revokes a native token after a confirmation", async () => {
     const user = userEvent.setup();
     renderPage(ServiceAccountsPage, { path: PATH, url: `${PATH}?account=ci-evals` });
-    const aside = await screen.findByRole("complementary", { name: "Service account details" });
+    const aside = await screen.findByRole("complementary", { name: "ci-evals details" });
     await user.click(await within(aside).findByRole("button", { name: "Revoke agno_pat_K2c8" }));
+    // Focus follows the swap to the confirmation, and back when it's kept.
+    expect(within(aside).getByRole("button", { name: "Revoke agno_pat_K2c8…" })).toHaveFocus();
+    await user.click(within(aside).getByRole("button", { name: "Keep" }));
+    expect(within(aside).getByRole("button", { name: "Revoke agno_pat_K2c8" })).toHaveFocus();
+    await user.click(within(aside).getByRole("button", { name: "Revoke agno_pat_K2c8" }));
     await user.click(within(aside).getByRole("button", { name: "Revoke agno_pat_K2c8…" }));
     const card = within(aside).getByRole("listitem", { name: "Token agno_pat_K2c8" });
-    expect(await within(card).findByText("REVOKED")).toBeInTheDocument();
+    expect(await within(card).findByText("Revoked")).toBeInTheDocument();
     // With no active native token on staging, a new one can be issued.
     expect(within(aside).getByRole("button", { name: "Issue token" })).toBeInTheDocument();
   });
@@ -265,7 +317,7 @@ describe("ServiceAccountsPage", () => {
       ),
     );
     renderPage(ServiceAccountsPage, { path: PATH, url: `${PATH}?account=zendesk-bridge` });
-    const aside = await screen.findByRole("complementary", { name: "Service account details" });
+    const aside = await screen.findByRole("complementary", { name: "zendesk-bridge details" });
     await user.click(await within(aside).findByRole("button", { name: "Rotate agno_pat_7Hq2" }));
     const dialog = await screen.findByRole("dialog");
     expect(dialog).toHaveTextContent("callers see a brief gap");
@@ -281,18 +333,18 @@ describe("ServiceAccountsPage", () => {
   it("deletes an account", async () => {
     const user = userEvent.setup();
     renderPage(ServiceAccountsPage, { path: PATH, url: `${PATH}?account=slack-bot` });
-    const aside = await screen.findByRole("complementary", { name: "Service account details" });
+    const aside = await screen.findByRole("complementary", { name: "slack-bot details" });
     await user.click(await within(aside).findByRole("button", { name: "Delete account" }));
     const dialog = await screen.findByRole("dialog", { name: "Delete sa:slack-bot?" });
     await user.click(within(dialog).getByRole("button", { name: "Delete account" }));
     await waitFor(() => {
-      expect(
-        screen.queryByRole("complementary", { name: "Service account details" }),
-      ).not.toBeInTheDocument();
+      expect(screen.queryByRole("complementary", { name: "slack-bot details" })).not.toBeInTheDocument();
     });
     const table = screen.getByRole("table", { name: "Service accounts" });
     await waitFor(() => {
-      expect(within(table).queryByText("sa:slack-bot")).not.toBeInTheDocument();
+      expect(within(table).queryByRole("button", { name: "slack-bot" })).not.toBeInTheDocument();
     });
+    // The first remaining account takes its place.
+    expect(await screen.findByRole("complementary", { name: /details$/ })).toBeInTheDocument();
   });
 });

@@ -77,19 +77,24 @@ describe("PeoplePage", () => {
   it("shows each member's access by instance, through groups or direct", async () => {
     renderPage(PeoplePage, { path: PATH });
     const maya = await row("Maya Chen");
-    expect(within(maya).getAllByText("via Support AI")).toHaveLength(2);
-    expect(within(maya).getAllByText("via Billing ops")).toHaveLength(2);
+    // Operator on prod comes through both groups but reads as one line; the groups column says where from.
+    expect(within(maya).getAllByText("Operator")).toHaveLength(1);
+    expect(within(maya).getAllByText("prod-agentos")).toHaveLength(2);
+    expect(within(maya).getByText("staging-agentos")).toHaveClass("text-info");
+    expect(within(maya).getAllByText("prod-agentos")[0]).toHaveClass("text-warning");
     expect(within(maya).getByText("agents:billing-agent:run")).toBeInTheDocument();
     expect(within(maya).getByText("Support AI, Billing ops")).toBeInTheDocument();
     const daniel = await row("Daniel Okafor");
     expect(within(daniel).getByText("Full access")).toBeInTheDocument();
+    expect(within(daniel).getAllByText("all instances").length).toBeGreaterThan(0);
     const lena = await row("Lena Ito");
     expect(within(lena).getByText("ends 30 Nov")).toBeInTheDocument();
     const aiko = await row("Aiko Tan");
-    expect(within(aiko).getByText("all")).toBeInTheDocument();
+    expect(within(aiko).getByText("all instances")).toBeInTheDocument();
     expect(within(aiko).getByText("Direct")).toBeInTheDocument();
 
-    expect(await screen.findByText("Okta SCIM · synced 4 min ago")).toBeInTheDocument();
+    const synced = await screen.findByText("Synced from Okta");
+    expect(synced).toHaveAttribute("title", "Okta SCIM, last synced 4 min ago");
     await waitFor(() => {
       expect(screen.getByRole("tab", { name: /Groups/ })).toHaveTextContent("5");
     });
@@ -157,7 +162,7 @@ describe("PeoplePage", () => {
     );
     const user = userEvent.setup();
     renderPage(PeoplePage, { path: PATH, url: `${PATH}?member=${PEOPLE.maya}` });
-    const aside = await screen.findByRole("dialog", { name: "Maya Chen" });
+    const aside = await screen.findByRole("complementary", { name: "Maya Chen access details" });
     const prod = within(aside).getByRole("listitem", { name: "Access on prod-agentos" });
     expect(within(prod).getAllByRole("button", { name: "Support AI" })).toHaveLength(1);
     expect(within(prod).getAllByRole("button", { name: "Billing ops" })).toHaveLength(2);
@@ -199,7 +204,7 @@ describe("PeoplePage", () => {
     }));
     const user = userEvent.setup();
     renderPage(PeoplePage, { path: PATH, url: `${PATH}?member=${PEOPLE.maya}` });
-    const aside = await screen.findByRole("dialog", { name: "Maya Chen" });
+    const aside = await screen.findByRole("complementary", { name: "Maya Chen access details" });
     await choose(user, within(aside).getByRole("combobox", { name: "Resource" }), "agents");
     await choose(user, within(aside).getByRole("combobox", { name: "Action" }), "run");
     await user.type(within(aside).getByLabelText("Agent id"), "billing-agent");
@@ -237,7 +242,12 @@ describe("PeoplePage", () => {
     const user = userEvent.setup();
     renderPage(PeoplePage, { path: PATH, url: `${PATH}?tab=groups` });
     const table = await screen.findByRole("table", { name: "Groups" });
-    expect(within(table).getByText("SCIM · support-ai")).toBeInTheDocument();
+    const support = within(table).getByRole("button", { name: "Support AI" }).closest("tr");
+    if (!support) throw new Error("Support AI's row is missing");
+    expect(within(support).getByText("Okta")).toBeInTheDocument();
+    expect(within(support).getByText("support-ai")).toBeInTheDocument();
+    // The first group stays open beside the list.
+    expect(await screen.findByRole("complementary", { name: /group details$/ })).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "New group" }));
     const dialog = await screen.findByRole("dialog", { name: "New group" });
     await user.type(within(dialog).getByLabelText("Name"), "On-call");
@@ -260,8 +270,10 @@ describe("PeoplePage", () => {
 
   it("opens a synced group with its bindings, approval routes and owners", async () => {
     renderPage(PeoplePage, { path: PATH, url: `${PATH}?tab=groups&group=${PEOPLE_GROUPS.support}` });
-    const aside = await screen.findByRole("dialog", { name: "Support AI" });
-    expect(within(aside).getByText(/synced from support-ai/)).toBeInTheDocument();
+    const aside = await screen.findByRole("complementary", { name: "Support AI group details" });
+    expect(within(aside).getByText(/Synced from Okta group/)).toHaveTextContent(
+      "Synced from Okta group support-ai",
+    );
     const bindings = within(aside).getByRole("list", { name: "Role bindings" });
     expect(within(bindings).getByText("Operator")).toBeInTheDocument();
     expect(within(bindings).getByText("Builder")).toBeInTheDocument();
@@ -273,7 +285,7 @@ describe("PeoplePage", () => {
     const members = within(aside).getByRole("list", { name: "Group members" });
     const maya = within(members).getByText("Maya Chen").closest("li");
     if (!maya) throw new Error("Maya is missing from the group");
-    expect(within(maya).getByText("owner")).toBeInTheDocument();
+    expect(within(maya).getByText("Owner")).toBeInTheDocument();
     expect(within(aside).getByText(/Membership comes from the IdP/)).toBeInTheDocument();
     expect(within(aside).queryByRole("button", { name: /Remove Maya Chen/ })).not.toBeInTheDocument();
   });
@@ -334,9 +346,10 @@ describe("PeoplePage", () => {
     );
     const user = userEvent.setup();
     renderPage(PeoplePage, { path: PATH, url: `${PATH}?tab=invitations` });
-    const list = await screen.findByRole("list", { name: "Invitations" });
-    expect(within(list).getByText(/Operator on prod-agentos · joins Billing ops/)).toBeInTheDocument();
-    expect(within(list).getByText(/Viewer on staging-agentos · access ends 30 Nov/)).toBeInTheDocument();
+    const list = await screen.findByRole("table", { name: "Pending invitations" });
+    expect(within(list).getByText("Operator on prod-agentos · joins Billing ops")).toBeInTheDocument();
+    expect(within(list).getByText("Viewer on staging-agentos")).toBeInTheDocument();
+    expect(within(list).getByText("Access ends 30 Nov")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Invite people" }));
     const dialog = await screen.findByRole("dialog", { name: "Invite people" });
     await user.type(within(dialog).getByLabelText("Email"), "rui@localhost.company");
@@ -389,8 +402,8 @@ describe("PeoplePage", () => {
     );
     const user = userEvent.setup();
     renderPage(PeoplePage, { path: PATH, url: `${PATH}?tab=invitations` });
-    const list = await screen.findByRole("list", { name: "Invitations" });
-    const rafael = within(list).getByText("rafael@localhost.company").closest("li");
+    const list = await screen.findByRole("table", { name: "Pending invitations" });
+    const rafael = within(list).getByText("rafael@localhost.company").closest("tr");
     if (!rafael) throw new Error("no invitation row for Rafael");
     await user.click(within(rafael).getByRole("button", { name: "Copy new link" }));
     const confirm = await screen.findByRole("dialog", { name: "Create a new invitation link?" });
@@ -406,7 +419,7 @@ describe("PeoplePage", () => {
     server.use(http.get(`${API}/org`, () => HttpResponse.json({ ...sampleOrg, email_delivery: false })));
     const user = userEvent.setup();
     renderPage(PeoplePage, { path: PATH, url: `${PATH}?tab=invitations` });
-    const list = await screen.findByRole("list", { name: "Invitations" });
+    const list = await screen.findByRole("table", { name: "Pending invitations" });
     await waitFor(() => {
       expect(within(list).queryByRole("button", { name: "Resend" })).not.toBeInTheDocument();
     });
@@ -414,6 +427,99 @@ describe("PeoplePage", () => {
     const dialog = await screen.findByRole("dialog", { name: "Invite people" });
     expect(within(dialog).queryByRole("radio")).not.toBeInTheDocument();
     expect(within(dialog).getByRole("button", { name: "Create link" })).toBeInTheDocument();
+  });
+  it("stages org role and grant changes until Save access", async () => {
+    const patched: unknown[] = [];
+    const deleted: string[] = [];
+    server.use(
+      http.patch(`${API}/members/:user`, async ({ request, params }) => {
+        patched.push({ user: params.user, body: await request.json() });
+        return HttpResponse.json({});
+      }),
+      http.delete(`${API}/access/bindings/:binding`, ({ params }) => {
+        deleted.push(String(params.binding));
+        return new HttpResponse(null, { status: 204 });
+      }),
+    );
+    const user = userEvent.setup();
+    renderPage(PeoplePage, { path: PATH, url: `${PATH}?member=${PEOPLE.lena}` });
+    const aside = await screen.findByRole("complementary", { name: "Lena Ito access details" });
+    const save = within(aside).getByRole("button", { name: "Save access" });
+    expect(save).toBeDisabled();
+
+    await user.selectOptions(within(aside).getByLabelText("Org role"), "administrator");
+    await user.click(within(aside).getByRole("button", { name: "Remove Viewer from Lena Ito" }));
+    expect(within(aside).getByText("Removed on save")).toBeInTheDocument();
+    expect(patched).toEqual([]);
+    expect(deleted).toEqual([]);
+
+    expect(save).toBeEnabled();
+    await user.click(save);
+    await waitFor(() => {
+      expect(deleted).toEqual(["bnd_usr_lena"]);
+    });
+    expect(patched).toEqual([{ user: PEOPLE.lena, body: { org_role: "administrator" } }]);
+  });
+
+  it("drops staged changes on Cancel without sending anything", async () => {
+    const sent: string[] = [];
+    server.use(
+      http.patch(`${API}/members/:user`, ({ params }) => {
+        sent.push(`patch ${String(params.user)}`);
+        return HttpResponse.json({});
+      }),
+      http.delete(`${API}/access/bindings/:binding`, ({ params }) => {
+        sent.push(`delete ${String(params.binding)}`);
+        return new HttpResponse(null, { status: 204 });
+      }),
+    );
+    const user = userEvent.setup();
+    renderPage(PeoplePage, { path: PATH, url: `${PATH}?member=${PEOPLE.lena}` });
+    const aside = await screen.findByRole("complementary", { name: "Lena Ito access details" });
+    const role = within(aside).getByLabelText("Org role");
+    await user.selectOptions(role, "administrator");
+    await user.click(within(aside).getByRole("button", { name: "Remove Viewer from Lena Ito" }));
+    await user.click(within(aside).getByRole("button", { name: "Cancel" }));
+    expect(role).toHaveValue("member");
+    expect(within(aside).queryByText("Removed on save")).not.toBeInTheDocument();
+    expect(within(aside).getByRole("button", { name: "Save access" })).toBeDisabled();
+    expect(sent).toEqual([]);
+  });
+
+  it("asks before revoking an invitation", async () => {
+    const revoked: string[] = [];
+    server.use(
+      http.delete(`${API}/invitations/:id`, ({ params }) => {
+        revoked.push(String(params.id));
+        return new HttpResponse(null, { status: 204 });
+      }),
+    );
+    const user = userEvent.setup();
+    renderPage(PeoplePage, { path: PATH, url: `${PATH}?tab=invitations` });
+    await screen.findByRole("table", { name: "Pending invitations" });
+    const trigger = screen.getByRole("button", {
+      name: "Revoke the invitation for rafael@localhost.company",
+    });
+
+    await user.click(trigger);
+    const confirm = await screen.findByRole("dialog", {
+      name: "Revoke the invitation for rafael@localhost.company?",
+    });
+    await user.click(within(confirm).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    });
+    expect(trigger).toHaveFocus();
+    expect(revoked).toEqual([]);
+
+    await user.click(trigger);
+    const again = await screen.findByRole("dialog", {
+      name: "Revoke the invitation for rafael@localhost.company?",
+    });
+    await user.click(within(again).getByRole("button", { name: "Revoke invitation" }));
+    await waitFor(() => {
+      expect(revoked).toEqual(["inv_01M6A0EEZEQ373S26F2014RAFA"]);
+    });
   });
 });
 

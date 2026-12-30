@@ -2,7 +2,7 @@
 // read-only QueueConfig strip.
 import type { QueueOverviewOut, QueueWorkerOut } from "@agnostic/api";
 import { formatCount } from "@agnostic/core";
-import { SlotBar, cn } from "@agnostic/ui";
+import { InfoTip, SlotBar, cn } from "@agnostic/ui";
 import { Link } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 
@@ -31,11 +31,11 @@ function StatCard({
         danger ? "border-danger/35" : "border-border",
       )}
     >
-      <h2 className="text-[12px] font-normal text-fg-muted">{label}</h2>
+      <h2 className="text-[12px] font-medium text-fg-muted">{label}</h2>
       <p className="flex items-baseline gap-1.5">
         <span
           className={cn(
-            "text-[24px] leading-7 font-semibold tracking-tight tabular-nums",
+            "text-[24px] leading-7 font-medium tracking-tight tabular-nums",
             danger && "text-danger",
           )}
         >
@@ -110,7 +110,7 @@ export function StatCards({
           depth
             ? "max_queue_depth · 429 when full"
             : typeof oldestQueued === "number" && queued
-              ? `oldest waiting ${formatAge(oldestQueued)}`
+              ? `Oldest waiting ${formatAge(oldestQueued)}`
               : undefined
         }
       />
@@ -134,14 +134,11 @@ export function StatCards({
         value={counts?.paused}
         detail={
           typeof approvals === "number" ? (
-            <Link
-              to={`/i/${encodeURIComponent(instance)}/approvals`}
-              className="text-info hover:text-info-hover"
-            >
-              Waiting on {plural(approvals, "approval", "approvals")} →
+            <Link to={`/i/${encodeURIComponent(instance)}/approvals`}>
+              Waiting on {plural(approvals, "approval", "approvals")}
             </Link>
           ) : (
-            "waiting for human input"
+            "Waiting for human input"
           )
         }
       />
@@ -150,7 +147,7 @@ export function StatCards({
         value={counts?.failed}
         danger
         detail={
-          retention ? `kept ${formatSeconds(retention)} · retention_seconds ${String(retention)}` : undefined
+          retention ? `Kept ${formatSeconds(retention)} · retention_seconds ${String(retention)}` : undefined
         }
       />
     </div>
@@ -158,29 +155,60 @@ export function StatCards({
 }
 
 function heartbeat(worker: QueueWorkerOut): string {
-  if (worker.source === "jobs") return "known from running jobs";
+  if (worker.source === "jobs") return "Known from running jobs";
   const seconds = secondsSince(worker.heartbeat_at);
-  if (seconds === undefined) return "no heartbeat yet";
+  if (seconds === undefined) return "No heartbeat yet";
   return seconds < 120
-    ? `heartbeat ${String(Math.round(seconds))} s ago`
-    : `heartbeat ${formatAge(seconds)} ago`;
+    ? `Heartbeat ${String(Math.round(seconds))} s ago`
+    : `Heartbeat ${formatAge(seconds)} ago`;
 }
 
-export function Workers({ overview }: { overview: QueueOverviewOut }) {
+export function Workers({
+  instance,
+  overview,
+  queued,
+}: {
+  instance: string;
+  overview: QueueOverviewOut;
+  queued: number | undefined;
+}) {
   const grace = configNumber(overview.config, "lock_grace_seconds");
+  const depth = configNumber(overview.config, "max_queue_depth");
+  const busy = overview.workers.reduce((sum, worker) => sum + worker.slots_busy, 0);
+  const slots = overview.slots_total;
+  const waiting = queued === undefined ? undefined : plural(queued, "job waiting", "jobs waiting");
   return (
     <section aria-labelledby="queue-workers" className="flex flex-col gap-3">
-      <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <h2 id="queue-workers" className="text-[15px] font-semibold">
+      <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 text-[13px] text-fg-secondary tabular-nums">
+        <h2 id="queue-workers" className="text-[14px] font-medium text-fg">
           Workers
         </h2>
-        {grace !== undefined && (
-          <span className="text-[12px] text-fg-muted">
-            abandoned after {String(grace)} s without a heartbeat ·{" "}
-            <code className="font-mono">lock_grace_seconds</code>
+        {slots ? (
+          <span>
+            {formatCount(busy)} of {formatCount(slots)} slots busy
+          </span>
+        ) : null}
+        {waiting && (
+          <span className="flex items-center gap-1.5">
+            {waiting}
+            {depth !== undefined && (
+              <InfoTip label="Queue depth limit">
+                New runs are rejected with 429 once {formatCount(depth)} jobs are waiting (
+                <code className="font-mono">max_queue_depth</code>).
+              </InfoTip>
+            )}
           </span>
         )}
+        <Link to={`/i/${encodeURIComponent(instance)}/settings/queue`} className="ml-auto">
+          Queue settings
+        </Link>
       </div>
+      {grace !== undefined && (
+        <p className="text-[12px] text-fg-muted">
+          A worker is abandoned after {String(grace)} s without a heartbeat (
+          <code className="font-mono">lock_grace_seconds</code>).
+        </p>
+      )}
       {overview.workers.length === 0 ? (
         <p className="rounded-card border border-dashed border-border-dashed px-4 py-5 text-[13px] text-fg-secondary">
           No worker has reported in. Workers show up once agnostic-bridge answers or they claim a job.
@@ -193,9 +221,9 @@ export function Workers({ overview }: { overview: QueueOverviewOut }) {
               <li
                 key={worker.name}
                 aria-label={worker.name}
-                className="flex min-w-0 flex-col gap-2 rounded-card border border-border bg-surface px-4 py-3.5"
+                className="flex min-w-0 flex-col gap-2 rounded-card border border-border-subtle bg-surface px-4 py-3"
               >
-                <span className="truncate font-mono text-[13px] font-medium">{worker.name}</span>
+                <code className="truncate font-mono text-[13px]">{worker.name}</code>
                 <span className="flex items-center gap-1.5 text-[12px] text-fg-muted">
                   <span
                     aria-hidden
@@ -215,7 +243,7 @@ export function Workers({ overview }: { overview: QueueOverviewOut }) {
                       : `${String(worker.slots_busy)} slots busy`
                   }
                 />
-                <span className="text-[12px] text-fg-secondary">
+                <span className="text-[12px] text-fg-muted tabular-nums">
                   {total
                     ? `${String(worker.slots_busy)} of ${String(total)} running`
                     : `${String(worker.slots_busy)} running`}
@@ -257,7 +285,7 @@ export function ConfigStrip({ config }: { config: Record<string, unknown> }) {
     <div
       aria-label="Queue config"
       role="group"
-      className="flex flex-wrap items-center gap-x-4 gap-y-1.5 rounded-tile border border-border px-4 py-2.5 font-mono text-[11.5px]"
+      className="flex flex-wrap items-center gap-x-4 gap-y-1.5 rounded-tile border border-border-subtle px-4 py-2.5 font-mono text-[12px]"
     >
       {items.map((item) => (
         <span key={item.key}>

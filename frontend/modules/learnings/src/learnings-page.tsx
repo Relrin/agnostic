@@ -6,6 +6,8 @@ import {
   ErrorState,
   Input,
   LoadingRows,
+  PageActions,
+  PageIntro,
   Pager,
   Select,
   SelectContent,
@@ -19,13 +21,14 @@ import {
 } from "@agnostic/ui";
 import { skipToken, useQuery } from "@tanstack/react-query";
 import { Link, useNavigate, useParams, useSearch } from "@tanstack/react-router";
-import { ArrowUpRight, Plus } from "lucide-react";
+import { ArrowUpRight, ChevronRight, Plus } from "lucide-react";
 
 import { DataSubjectDialog, NewRecordDialog } from "./dialogs";
 import { LearningDetail } from "./learning-detail";
 import {
   LEARNING_TYPES,
   summary,
+  typeLabel,
   useLearnings,
   type LearningFilters,
   type LearningType,
@@ -88,47 +91,48 @@ export function LearningsPage() {
   const selected = rows.find((row) => row.learning_id === filters.record) ?? rows[0];
 
   return (
-    <div className="flex h-full min-h-0 flex-col gap-5 overflow-y-auto px-6 pt-5 pb-10">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="flex max-w-3xl flex-col gap-1">
-          <h1 className="text-[22px] font-semibold tracking-tight">Learnings</h1>
-          <p className="text-[13px] text-fg-secondary">
-            What agents write to their learning stores between runs. Learned knowledge is stored in{" "}
-            <Link
-              to={`/i/${encodeURIComponent(instance)}/knowledge`}
-              className="text-info hover:text-info-hover"
-            >
-              Knowledge
-            </Link>
-            , not here.
-          </p>
-        </div>
-        <div className="flex flex-wrap gap-2">
-          <PermissionGate scope="learnings:delete" instance={instance}>
-            <DataSubjectDialog />
-          </PermissionGate>
-          <PermissionGate scope="learnings:write" instance={instance}>
-            <NewRecordDialog
-              instance={instance}
-              type={filters.type}
-              onCreated={(record) => {
-                go({ type: record.learning_type as LearningType, record: record.learning_id, page: 1 });
-              }}
-              trigger={
-                <Button variant="outline" size="32">
-                  <Plus aria-hidden />
-                  New record
-                </Button>
-              }
-            />
-          </PermissionGate>
-        </div>
-      </div>
+    <div className="flex h-full min-h-0 flex-col gap-5 overflow-y-auto p-6">
+      <PageActions>
+        <PermissionGate scope="learnings:delete" instance={instance}>
+          <DataSubjectDialog />
+        </PermissionGate>
+        <PermissionGate scope="learnings:write" instance={instance}>
+          <NewRecordDialog
+            instance={instance}
+            type={filters.type}
+            onCreated={(record) => {
+              go({ type: record.learning_type as LearningType, record: record.learning_id, page: 1 });
+            }}
+            trigger={
+              <Button variant="outline" size="32">
+                <Plus aria-hidden />
+                New learning
+              </Button>
+            }
+          />
+        </PermissionGate>
+      </PageActions>
+      <PageIntro title="Learnings">
+        What agents write to their learning stores between runs. Learned knowledge is stored in{" "}
+        <Link
+          to={`/i/${encodeURIComponent(instance)}/knowledge`}
+          className="text-fg underline decoration-border-strong underline-offset-2 hover:decoration-fg"
+        >
+          Knowledge
+        </Link>
+        , not here.
+      </PageIntro>
 
       <Tabs
         value={filters.type}
         onValueChange={(value) => {
-          go({ type: value as LearningType, record: undefined, page: 1, entityType: undefined });
+          go({
+            type: value as LearningType,
+            record: undefined,
+            page: 1,
+            entityType: undefined,
+            namespace: undefined,
+          });
         }}
       >
         <div className="flex flex-wrap items-end justify-between gap-2 border-b border-border-subtle">
@@ -136,22 +140,17 @@ export function LearningsPage() {
             {LEARNING_TYPES.map((type) => {
               const count = counts.data?.counts[type];
               return (
-                <TabsTrigger
-                  key={type}
-                  value={type}
-                  className="font-mono text-[12.5px]"
-                  {...(typeof count === "number" ? { count } : {})}
-                >
-                  {type}
+                <TabsTrigger key={type} value={type} {...(typeof count === "number" ? { count } : {})}>
+                  {typeLabel(type)}
                 </TabsTrigger>
               );
             })}
           </TabsList>
           <Link
             to={`/i/${encodeURIComponent(instance)}/knowledge`}
-            className="mb-2 inline-flex items-center gap-1 font-mono text-[12.5px] text-fg-muted hover:text-fg"
+            className="mb-2 inline-flex items-center gap-1 text-[13px] text-fg-muted hover:text-fg"
           >
-            learned_knowledge
+            Learned knowledge
             <ArrowUpRight className="size-3.5" aria-hidden />
           </Link>
         </div>
@@ -159,8 +158,8 @@ export function LearningsPage() {
 
       <div className="flex flex-wrap items-center gap-2">
         <Input
-          aria-label="user_id"
-          placeholder="user_id"
+          aria-label="User ID"
+          placeholder="User ID"
           mono
           className="h-8 w-44"
           defaultValue={filters.user ?? ""}
@@ -188,23 +187,26 @@ export function LearningsPage() {
             ))}
           </SelectContent>
         </Select>
-        <Input
-          aria-label="Namespace"
-          placeholder="Any namespace"
-          mono
-          className="h-8 w-40"
-          defaultValue={filters.namespace ?? ""}
-          key={`ns:${filters.namespace ?? ""}`}
-          onBlur={(event) => {
-            const value = event.target.value.trim();
-            if ((filters.namespace ?? "") !== value)
-              go({ namespace: value || undefined, record: undefined, page: 1 });
-          }}
-        />
+        {/* Only entity memory is shared across users by namespace; the other types are per user or session. */}
         {filters.type === "entity_memory" && (
           <Input
-            aria-label="entity_type"
-            placeholder="Any entity_type"
+            aria-label="Namespace"
+            placeholder="Any namespace"
+            mono
+            className="h-8 w-40"
+            defaultValue={filters.namespace ?? ""}
+            key={`ns:${filters.namespace ?? ""}`}
+            onBlur={(event) => {
+              const value = event.target.value.trim();
+              if ((filters.namespace ?? "") !== value)
+                go({ namespace: value || undefined, record: undefined, page: 1 });
+            }}
+          />
+        )}
+        {filters.type === "entity_memory" && (
+          <Input
+            aria-label="Entity type"
+            placeholder="Any entity type"
             mono
             className="h-8 w-40"
             defaultValue={filters.entityType ?? ""}
@@ -216,7 +218,7 @@ export function LearningsPage() {
             }}
           />
         )}
-        <span className="ml-auto text-[12px] text-fg-muted">Sorted by updated_at, newest first</span>
+        <span className="ml-auto text-[12px] text-fg-muted">Newest first</span>
       </div>
 
       {learnings.error ? (
@@ -225,14 +227,14 @@ export function LearningsPage() {
         <LoadingRows label="Loading learnings" />
       ) : rows.length === 0 ? (
         <EmptyState
-          title={`No ${filters.type} records${filters.user || filters.agent || filters.namespace ? " match" : " yet"}`}
+          title={`No ${typeLabel(filters.type).toLowerCase()} learnings${filters.user || filters.agent || filters.namespace ? " match" : " yet"}`}
         >
           Agents with a learning machine write these between runs.
         </EmptyState>
       ) : (
         <div className="flex flex-wrap items-start gap-5">
-          <div className="flex min-w-0 flex-[2_1_380px] flex-col overflow-hidden rounded-card border border-border bg-surface">
-            <ul aria-label="Records" className="flex flex-col">
+          <div className="flex min-w-0 flex-[2_1_380px] flex-col">
+            <ul aria-label="Learnings" className="flex flex-col border-t border-border-subtle">
               {rows.map((row) => {
                 const active = row.learning_id === selected?.learning_id;
                 const owner =
@@ -240,7 +242,7 @@ export function LearningsPage() {
                     ? `${row.entity_type ?? "entity"} · ${row.entity_id ?? "—"}`
                     : (row.user_id ?? "shared");
                 return (
-                  <li key={row.learning_id} className="border-b border-divider-row last:border-0">
+                  <li key={row.learning_id} className="border-b border-border-subtle">
                     <button
                       type="button"
                       aria-current={active ? "true" : undefined}
@@ -248,33 +250,31 @@ export function LearningsPage() {
                         go({ record: row.learning_id });
                       }}
                       className={cn(
-                        "flex w-full cursor-pointer flex-col gap-1 px-4 py-3 text-left hover:bg-surface-hover",
-                        active && "bg-row-selected shadow-[inset_2px_0_0_var(--accent)]",
+                        "flex w-full cursor-pointer items-center gap-3 p-3 text-left hover:bg-surface-hover",
+                        active && "bg-track",
                       )}
                     >
-                      <span className="flex items-baseline justify-between gap-2">
-                        <span className="truncate font-mono text-[12.5px]">{row.learning_id}</span>
-                        <span className="shrink-0 text-[12px] text-fg-muted">
-                          {formatRelative(row.updated_at)}
+                      <span className="flex min-w-0 flex-1 flex-col gap-1">
+                        <span className="truncate text-[14px] text-fg">{summary(row.content)}</span>
+                        <span className="flex flex-wrap items-center gap-x-1.5 text-[12px] text-fg-muted">
+                          <span className="font-mono">{owner}</span>
+                          {row.agent_id && (
+                            <>
+                              <span aria-hidden>·</span>
+                              <span className="font-mono">{row.agent_id}</span>
+                            </>
+                          )}
+                          <span aria-hidden>·</span>
+                          <span>{formatRelative(row.updated_at)}</span>
                         </span>
                       </span>
-                      <span className="truncate text-[13px] text-fg-secondary">{summary(row.content)}</span>
-                      <span className="flex items-center gap-1.5 font-mono text-[11.5px] text-fg-muted">
-                        {owner}
-                        {row.agent_id && (
-                          <>
-                            {" · "}
-                            <span aria-hidden className="size-1.5 rounded-[2px] bg-[#7DA6FF]" />
-                            {row.agent_id}
-                          </>
-                        )}
-                      </span>
+                      <ChevronRight className="size-4 shrink-0 text-fg-muted" aria-hidden />
                     </button>
                   </li>
                 );
               })}
             </ul>
-            <div className="flex items-center justify-end gap-2 border-t border-border-subtle px-4 py-2 text-[12px] text-fg-muted">
+            <div className="flex items-center justify-end gap-2 py-2 text-[12px] text-fg-muted">
               <Pager
                 summary={`${formatCount(rows.length)} of ${formatCount(total)}`}
                 onPrevious={

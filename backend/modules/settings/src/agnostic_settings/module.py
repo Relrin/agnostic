@@ -15,7 +15,7 @@ from agnostic_settings.providers import SettingsProvider
 
 class SettingsModule(BaseModule):
     name = "settings"
-    version = "0.4.1"
+    version = "0.4.2"
     depends_on = ("audit",)
 
     def provide(self) -> Iterable[Provider]:

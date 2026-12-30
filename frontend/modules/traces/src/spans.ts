@@ -143,3 +143,10 @@ export function traceTokens(detail: { tree?: AgentOS.TraceNode[] | null }): numb
   const completion = Number(metadata.total_output_tokens ?? 0);
   return prompt + completion || undefined;
 }
+
+/** Trace timings read in seconds everywhere ("30.0 s", "0.04 s"), so rows compare at a glance. */
+export function formatSeconds(ms: number | null | undefined): string {
+  if (ms === null || ms === undefined || !Number.isFinite(ms)) return "—";
+  // Two decimals under 0.1 s, which would otherwise all read "0.0 s".
+  return `${(ms / 1000).toFixed(ms > 0 && ms < 100 ? 2 : 1)} s`;
+}

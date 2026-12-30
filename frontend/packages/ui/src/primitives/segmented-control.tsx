@@ -39,7 +39,7 @@ export function SegmentedControl<T extends string>({
         if (next) onValueChange(next as T);
       }}
       className={cn(
-        "inline-flex items-center gap-0.5 rounded-segment border border-border bg-surface p-0.5",
+        "inline-flex items-center gap-1 rounded-segment border border-border-subtle bg-surface p-1",
         className,
       )}
     >
@@ -49,7 +49,7 @@ export function SegmentedControl<T extends string>({
           value={option.value}
           disabled={option.disabled ?? false}
           className={cn(
-            "inline-flex cursor-pointer items-center gap-1.5 rounded-control px-2.5 text-[12.5px] text-fg-secondary transition-colors hover:text-fg disabled:text-fg-disabled data-[state=on]:bg-segment-active data-[state=on]:text-fg-active",
+            "inline-flex cursor-pointer items-center gap-1.5 rounded-control px-3 text-[13px] font-medium text-fg-secondary transition-colors hover:text-fg disabled:text-fg-disabled data-[state=on]:bg-track data-[state=on]:text-accent data-[state=on]:shadow-[inset_0_1px_0_rgb(255_255_255/0.06)]",
             size === "mini" ? "h-6 px-2 text-[12px]" : "h-7",
           )}
         >

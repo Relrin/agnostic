@@ -185,9 +185,16 @@ test("audit: a saved view narrows the log and a role edit shows its scope diff",
   await page.goto("/access/audit");
 
   await expect(page.getByRole("heading", { name: "Audit log", level: 1 })).toBeVisible();
-  await expect(
-    page.getByRole("link", { name: /Streaming to SIEM · HTTPS webhook · last event/ }),
-  ).toHaveAttribute("href", "/org/settings/siem");
+  await expect(page.getByText("Streaming to SIEM", { exact: true })).toBeVisible();
+  await expect(page.getByRole("link", { name: "SIEM settings" })).toHaveAttribute(
+    "href",
+    "/org/settings/siem",
+  );
+  // The newest event is open before any click.
+  await expect(page.getByRole("table", { name: "Audit events" }).getByRole("row").nth(1)).toHaveAttribute(
+    "aria-selected",
+    "true",
+  );
   await expect(page.getByText("Kept 400 days · append-only")).toBeVisible();
   const views = page.getByRole("group", { name: "Saved views" });
   await expect(views.getByRole("button", { name: "All events 3" })).toHaveAttribute("aria-pressed", "true");
@@ -217,7 +224,7 @@ test("audit: a denial explains itself and an admin grants temporary access", asy
   await page.goto("/access/audit?event=evt_maya");
 
   const aside = page.getByRole("complementary", { name: "Event details" });
-  await expect(aside.getByText("DENIED", { exact: true })).toBeVisible();
+  await expect(aside.getByText("Denied", { exact: true })).toBeVisible();
   const why = aside.getByRole("region", { name: "Why it was denied" });
   await expect(why).toContainText("Maya has Operator there (via Support AI)");
   await expect(why.getByRole("list", { name: "Would be allowed with" })).toContainText(

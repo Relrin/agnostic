@@ -31,6 +31,12 @@ class InstanceCallError(AppError):
     title = "The instance answered with an error"
 
 
+class BridgeRequiredError(AppError):
+    status = 501
+    code = "not_supported"
+    title = "This needs agnostic-bridge on the instance"
+
+
 def detail(response: GatewayResponse) -> str:
     body: object = response.body
     if isinstance(body, dict):

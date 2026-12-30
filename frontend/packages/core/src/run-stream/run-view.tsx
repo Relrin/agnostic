@@ -17,7 +17,7 @@ import {
   type ToolChipStatus,
 } from "@agnostic/ui";
 import { Link } from "@tanstack/react-router";
-import { Copy, GitFork, RotateCcw, ScanSearch } from "lucide-react";
+import { Check, Copy, GitFork, RotateCcw, ScanSearch } from "lucide-react";
 import { useEffect, useState } from "react";
 
 import { useRefreshArtifacts } from "../artifacts/api";
@@ -184,13 +184,19 @@ export function RunView({
           ) : undefined
         }
         toolbar={
-          state.status === "completed" || state.status === "error" || state.status === "cancelled" ? (
+          // A paused run gets its actions too: copying, forking or opening the trace shouldn't wait for a decision.
+          state.status === "completed" ||
+          state.status === "error" ||
+          state.status === "cancelled" ||
+          state.status === "paused" ? (
             <RunToolbar
               meta={`${state.runId ?? ""}${tokens !== undefined ? ` · ${formatCount(tokens)} tokens` : ""}`}
             >
               <Button
-                variant="ghost"
-                size="28"
+                variant="icon"
+                size="32"
+                aria-label={copied ? "Copied" : "Copy response"}
+                title={copied ? "Copied" : "Copy response"}
                 disabled={!state.content}
                 onClick={() => {
                   void navigator.clipboard.writeText(state.content).then(() => {
@@ -198,23 +204,21 @@ export function RunView({
                   });
                 }}
               >
-                <Copy aria-hidden />
-                {copied ? "Copied" : "Copy response"}
+                {copied ? <Check aria-hidden /> : <Copy aria-hidden />}
               </Button>
               {onRetry && (
-                <Button variant="ghost" size="28" onClick={onRetry}>
+                <Button variant="icon" size="32" aria-label="Retry run" title="Retry run" onClick={onRetry}>
                   <RotateCcw aria-hidden />
-                  Retry run
                 </Button>
               )}
               {onFork && (
-                <Button variant="ghost" size="28" onClick={onFork}>
+                <Button variant="ghost" size="32" className="px-2" onClick={onFork}>
                   <GitFork aria-hidden />
                   Fork session
                 </Button>
               )}
               {state.runId && (
-                <Button asChild variant="ghost" size="28">
+                <Button asChild variant="ghost" size="32" className="px-2">
                   <Link
                     to={`/i/${encodeURIComponent(instance)}/traces?run_id=${encodeURIComponent(state.runId)}`}
                   >
@@ -300,7 +304,8 @@ export function RunView({
                   href={source.href}
                   target="_blank"
                   rel="noreferrer noopener"
-                  className="text-info hover:underline"
+                  data-link
+                  className="text-fg-secondary hover:text-fg"
                 >
                   {source.label}
                 </a>

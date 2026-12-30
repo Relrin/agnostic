@@ -56,9 +56,9 @@ export function TabsTrigger({
     <TabsPrimitive.Trigger
       data-slot="tabs-trigger"
       className={cn(
-        "inline-flex cursor-pointer items-center gap-1.5 text-[13px] text-fg-secondary transition-colors hover:text-fg disabled:text-fg-disabled",
+        "inline-flex cursor-pointer items-center gap-2 text-[14px] font-medium text-fg-secondary transition-colors hover:text-fg disabled:text-fg-disabled",
         variant === "underline"
-          ? "-mb-px h-9 border-b-2 border-transparent data-[state=active]:border-accent data-[state=active]:text-fg"
+          ? "-mb-px h-10 border-b-2 border-transparent data-[state=active]:border-accent data-[state=active]:text-fg"
           : "h-[30px] rounded-full border border-transparent px-3 data-[state=active]:border-border-dashed data-[state=active]:bg-surface-hover data-[state=active]:text-fg",
         className,
       )}
@@ -70,10 +70,10 @@ export function TabsTrigger({
       {count !== undefined && (
         <span
           className={cn(
-            "tabular rounded-full px-1.5 font-mono text-[10.5px] leading-4",
-            countTone === "warning" && "bg-warning/14 text-warning",
-            countTone === "danger" && "bg-danger/12 text-danger",
-            countTone === "muted" && "bg-surface-hover text-fg-muted",
+            "tabular text-[13px] font-medium",
+            countTone === "warning" && "text-warning",
+            countTone === "danger" && "text-danger",
+            countTone === "muted" && "text-fg-muted",
           )}
         >
           {groupDigits(count)}

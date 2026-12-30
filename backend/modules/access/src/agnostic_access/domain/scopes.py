@@ -56,7 +56,7 @@ AGENTOS_SCOPES: tuple[ScopeSpec, ...] = (
     ),
     *_agentos("config", ("read", "write"), "the OS configuration (write: database migrations)"),
     *_agentos("registry", ("read",), "the code-defined registry"),
-    *_agentos("filesystem", ("read",), "agent file systems"),
+    *_agentos("filesystem", ("read", "write"), "agent file systems (write: upload files and create folders)"),
     *_agentos("components", ("read", "write", "delete"), "Studio components and versions"),
     *_agentos("agents", ("read", "run", "write", "delete"), "agents"),
     *_agentos("teams", ("read", "run", "write", "delete"), "agent teams"),

@@ -35,20 +35,31 @@ const PATH = "/access/roles";
 const open = (role: string) => renderPage(RolesPage, { path: PATH, url: `${PATH}?role=${role}` });
 
 describe("RolesPage", () => {
-  it("lists org roles with member counts and access roles with people counts", async () => {
+  it("lists org roles and access roles by name, and selects the first access role", async () => {
     renderPage(RolesPage, { path: PATH });
     const nav = await screen.findByRole("navigation", { name: "Roles" });
-    expect(await within(nav).findByRole("link", { name: "Operator, 9 people" })).toBeInTheDocument();
-    expect(await within(nav).findByRole("link", { name: "Owner, 1 member" })).toBeInTheDocument();
-    expect(within(nav).getByRole("link", { name: "Member, 1 member" })).toBeInTheDocument();
-    expect(within(nav).getByRole("link", { name: "Support lead, 3 people" })).toBeInTheDocument();
-    // The first access role is selected without a ?role.
+    const org = within(nav).getByRole("list", { name: "Org roles" });
+    expect(
+      within(org)
+        .getAllByRole("link")
+        .map((link) => link.textContent),
+    ).toEqual(["Owner", "Administrator", "Member"]);
+    const access = await within(nav).findByRole("list", { name: "Access roles" });
+    expect(await within(access).findByRole("link", { name: "Operator" })).toBeInTheDocument();
+    expect(within(access).getByRole("link", { name: "Support lead" })).toBeInTheDocument();
+    // The first access role is selected without a ?role, and its name is the page heading.
     expect(await screen.findByRole("table", { name: "Instance admin permissions" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 1 })).toContainElement(
+      screen.getByRole("textbox", { name: "Role name" }),
+    );
+    expect(screen.getByRole("textbox", { name: "Role name" })).toHaveValue("Instance admin");
+    expect(screen.getByRole("button", { name: "New role" })).toBeInTheDocument();
   });
 
   it("shows an org role read-only with who has it", async () => {
     open("owner");
-    expect(await screen.findByRole("heading", { name: "Owner" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { level: 1, name: "Owner" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "About the Owner role" })).toBeInTheDocument();
     const members = screen.getByRole("region", { name: "Members" });
     expect(await within(members).findByText("Daniel Okafor")).toBeInTheDocument();
     expect(screen.queryByRole("region", { name: "Save changes" })).not.toBeInTheDocument();
@@ -121,13 +132,16 @@ describe("RolesPage", () => {
     open("rol_operator");
     const knowledgeWrite = await screen.findByRole("checkbox", { name: "Operator: knowledge write" });
     await user.click(knowledgeWrite);
-    await user.click(screen.getByRole("button", { name: "prod-agentos" }));
+    const prod = screen.getByRole("checkbox", { name: "prod-agentos" });
+    expect(prod).toBeChecked();
+    await user.click(prod);
+    expect(prod).not.toBeChecked();
     const bar = screen.getByRole("region", { name: "Save changes" });
     expect(within(bar).getByText("2 unsaved changes")).toBeInTheDocument();
     await user.click(within(bar).getByRole("button", { name: "Discard" }));
     expect(within(bar).getByText("All changes saved")).toBeInTheDocument();
     expect(knowledgeWrite).not.toBeChecked();
-    expect(screen.getByRole("button", { name: "prod-agentos" })).toHaveAttribute("aria-pressed", "true");
+    expect(prod).toBeChecked();
   });
 
   it("narrows run to selected agents and previews the per-agent scopes", async () => {

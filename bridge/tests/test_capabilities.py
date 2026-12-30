@@ -59,6 +59,9 @@ def test_open_os_reports_versions_and_features() -> None:
         "POST /agnostic/v1/components/normalize",
         "POST /agnostic/v1/components/validate",
         "POST /agnostic/v1/evals/run",
+        "POST /agnostic/v1/files/folders",
+        "POST /agnostic/v1/files/write",
+        "POST /agnostic/v1/knowledge/crawl",
         "POST /agnostic/v1/tool-catalog/probe",
         "POST /agnostic/v1/tool-catalog/sync",
     ]

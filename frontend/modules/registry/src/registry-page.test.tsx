@@ -38,19 +38,21 @@ describe("RegistryPage", () => {
     const tabs = await screen.findByRole("tablist", { name: "Entry types" });
     expect(within(tabs).getByRole("tab", { name: /Tools/ })).toHaveAttribute("aria-selected", "true");
     const table = screen.getByRole("table", { name: "Registry entries" });
-    expect(
-      await within(table).findByText("app.tools.billing.refund_customer · @approval"),
-    ).toBeInTheDocument();
+    expect(await within(table).findByText("app.tools.billing.refund_customer")).toBeInTheDocument();
     expect(within(table).getAllByRole("row")).toHaveLength(4); // header + three tools
+    // A chip only for what needs attention: approval or discovered, not "registered".
+    expect(within(table).getByText("Needs approval")).toBeInTheDocument();
+    expect(within(table).getByText("Discovered")).toBeInTheDocument();
+    expect(within(table).queryByText(/registered/i)).not.toBeInTheDocument();
 
     const aside = screen.getByRole("complementary", { name: "Entry details" });
-    expect(await within(aside).findByText("Requires approval")).toBeInTheDocument();
+    expect(await within(aside).findByRole("note")).toHaveTextContent(/^Needs approval/);
     expect(within(aside).getByText("v3 · v4 draft")).toBeInTheDocument();
     expect(within(aside).getByText("Available in Studio.")).toBeInTheDocument();
 
     await user.click(within(table).getByRole("button", { name: "create_ticket" }));
     expect(await screen.findByText("Not available in Studio.")).toBeInTheDocument();
-    expect(screen.getByText("Not used by any agent, team or workflow yet.")).toBeInTheDocument();
+    expect(screen.getByText("Not used by any agent, agent team or workflow yet.")).toBeInTheDocument();
   });
 
   it("filters by name", async () => {
@@ -64,5 +66,14 @@ describe("RegistryPage", () => {
     await user.type(screen.getByRole("textbox", { name: "Filter by name" }), "refund");
     expect(within(table).queryByText("kb_lookup")).not.toBeInTheDocument();
     expect(screen.getByText("1 of 7 entries")).toBeInTheDocument();
+  });
+
+  it("shows the first entry when none is picked", async () => {
+    renderPage(RegistryPage, {
+      path: "/i/$instance/studio/registry",
+      url: "/i/staging-agentos/studio/registry",
+    });
+    const aside = await screen.findByRole("complementary", { name: "Entry details" });
+    expect(await within(aside).findByRole("heading", { name: "kb_lookup" })).toBeInTheDocument();
   });
 });

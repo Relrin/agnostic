@@ -1,10 +1,8 @@
-// Members: search and filters (access role, instance, group), effective access chips per instance, and bulk actions
-// on the selected rows (change org role, add to a group, remove from the org).
+// Members: search and filters (access role, instance, group), effective access per instance, and bulk actions on the
+// selected rows (change org role, add to a group, remove from the org).
 import { describeError, membersBulkMembersMutation, type MemberOut } from "@agnostic/api";
 import { ORG_ROLE_LABELS, formatRelative, useCan } from "@agnostic/core";
 import {
-  AccessChip,
-  Avatar,
   Button,
   DataTable,
   EmptyState,
@@ -24,6 +22,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Search } from "lucide-react";
 import { useState } from "react";
 
+import { GrantList, GrantText } from "./access-text";
 import { ConfirmDialog } from "./confirm-dialog";
 import { FilterMenu } from "./filter-menu";
 import {
@@ -40,30 +39,52 @@ import {
 
 type OrgRole = MemberOut["org_role"];
 
-export function GrantChip({ grant, directory }: { grant: Grant; directory: Directory }) {
-  const instance = findInstance(directory.allInstances, grant.instanceId);
+export function GrantLabel({ grant, directory }: { grant: Grant; directory: Directory }) {
   return (
-    <AccessChip
-      roleName={grant.name}
-      instance={instance?.slug ?? null}
-      env={instance?.env_tag ?? null}
-      via={grant.via?.name ?? null}
-      color={grant.color}
+    <GrantText
+      name={grant.name}
+      scoped={grant.binding !== null && grant.binding.role_id === null}
+      instance={findInstance(directory.allInstances, grant.instanceId)}
       expires={endsLabel(grant.binding?.expires_at)}
+      title={grant.via ? `Through ${grant.via.name}` : undefined}
     />
   );
 }
 
 function AccessCell({ member, directory }: { member: MemberOut; directory: Directory }) {
   const grants = effectiveGrants(member, directory.allBindings, directory.allRoles, directory.explicitOnly);
-  if (grants.length === 0) return <span className="text-[12.5px] text-fg-muted">No access</span>;
+  if (grants.length === 0) return <span className="text-fg-muted">No access</span>;
+  // The same role on the same instance through two groups reads as one line; the groups column says where from.
+  const seen = new Set<string>();
+  const unique = grants.filter((grant) => {
+    const key = `${grant.name}|${grant.instanceId ?? ""}|${grant.binding?.expires_at ?? ""}`;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
   return (
-    <div className="flex flex-wrap gap-1.5">
-      {grants.map((grant) => (
-        <GrantChip key={grant.key} grant={grant} directory={directory} />
+    <GrantList>
+      {unique.map((grant) => (
+        <GrantLabel key={grant.key} grant={grant} directory={directory} />
       ))}
-    </div>
+    </GrantList>
   );
+}
+
+/** Members matching the search box and the URL filters, in directory order. */
+export function visibleMembers(directory: Directory, state: PeopleSearch, query: string): MemberOut[] {
+  const text = query.trim().toLowerCase();
+  return directory.allMembers.filter((member) => {
+    if (text && !`${member.display_name} ${member.email}`.toLowerCase().includes(text)) return false;
+    if (state.in_group && !memberGroups(member).some((group) => group.id === state.in_group)) return false;
+    if (!state.role && !state.instance) return true;
+    const grants = effectiveGrants(member, directory.allBindings, directory.allRoles, directory.explicitOnly);
+    return grants.some(
+      (grant) =>
+        (!state.role || grant.binding?.role_id === state.role) &&
+        (!state.instance || grant.instanceId === null || grant.instanceId === state.instance),
+    );
+  });
 }
 
 function BulkBar({
@@ -213,28 +234,23 @@ export function MembersTab({
   directory,
   state,
   go,
+  query,
+  onQuery: setQuery,
+  visible,
+  selectedKey,
 }: {
   directory: Directory;
   state: PeopleSearch;
   go: (next: Partial<PeopleSearch>) => void;
+  query: string;
+  onQuery: (query: string) => void;
+  /** `visibleMembers(directory, state, query)`, computed once by the page (it also picks the open member). */
+  visible: readonly MemberOut[];
+  selectedKey: string | undefined;
 }) {
-  const [query, setQuery] = useState("");
   const [selected, setSelected] = useState<string[]>([]);
   const canWrite = useCan("org:members:write").allowed === true;
   const { members } = directory;
-
-  const visible = directory.allMembers.filter((member) => {
-    const text = `${member.display_name} ${member.email}`.toLowerCase();
-    if (query.trim() && !text.includes(query.trim().toLowerCase())) return false;
-    if (state.in_group && !memberGroups(member).some((group) => group.id === state.in_group)) return false;
-    if (!state.role && !state.instance) return true;
-    const grants = effectiveGrants(member, directory.allBindings, directory.allRoles, directory.explicitOnly);
-    return grants.some(
-      (grant) =>
-        (!state.role || grant.binding?.role_id === state.role) &&
-        (!state.instance || grant.instanceId === null || grant.instanceId === state.instance),
-    );
-  });
   const visibleIds = visible.map((member) => member.user_id);
   const chosen = selected.filter((id) => visibleIds.includes(id));
   const allChosen = visible.length > 0 && chosen.length === visible.length;
@@ -275,21 +291,18 @@ export function MembersTab({
       id: "member",
       header: "Member",
       cell: (member) => (
-        <div className="flex items-center gap-2.5">
-          <Avatar id={member.user_id} name={member.display_name} size={30} />
-          <div className="flex min-w-0 flex-col">
-            <button
-              type="button"
-              className="cursor-pointer self-start text-left font-medium hover:underline"
-              onClick={(event) => {
-                event.stopPropagation();
-                go({ member: member.user_id, group: undefined });
-              }}
-            >
-              {member.display_name}
-            </button>
-            <span className="text-[12px] text-fg-muted">{member.email}</span>
-          </div>
+        <div className="flex min-w-0 flex-col">
+          <button
+            type="button"
+            className="cursor-pointer self-start text-left font-medium hover:underline"
+            onClick={(event) => {
+              event.stopPropagation();
+              go({ member: member.user_id, group: undefined });
+            }}
+          >
+            {member.display_name}
+          </button>
+          <span className="truncate text-[12px] text-fg-muted">{member.email}</span>
         </div>
       ),
     },
@@ -297,7 +310,7 @@ export function MembersTab({
       id: "org-role",
       header: "Org role",
       cell: (member) => (
-        <span className={cn(member.org_role === "member" && "text-fg-secondary")}>
+        <span className={cn("whitespace-nowrap", member.org_role === "member" && "text-fg-secondary")}>
           {ORG_ROLE_LABELS[member.org_role]}
         </span>
       ),
@@ -333,7 +346,7 @@ export function MembersTab({
   return (
     <div className="flex flex-col gap-3">
       <div className="flex flex-wrap items-center gap-2">
-        <div className="relative w-full max-w-[300px]">
+        <div className="relative w-full max-w-[300px] min-w-[200px] flex-1">
           <Search
             aria-hidden
             className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-fg-muted"
@@ -403,13 +416,13 @@ export function MembersTab({
         <ErrorState {...describeError(members.error)} onRetry={() => void members.refetch()} />
       ) : (
         <div className="min-w-0 overflow-x-auto">
-          <div className="min-w-[860px]">
+          <div className="min-w-[736px]">
             <DataTable
               label="Members"
               columns={columns}
               rows={visible}
               rowKey={(member) => member.user_id}
-              selectedKey={state.member ?? ""}
+              selectedKey={selectedKey ?? ""}
               onRowClick={(member) => {
                 go({ member: member.user_id, group: undefined });
               }}

@@ -15,8 +15,8 @@ type NetworkMode = InstanceOut["network_mode"];
 
 function Card({ title, children }: { title: ReactNode; children: ReactNode }) {
   return (
-    <section className="flex flex-col gap-3 rounded-card border border-border bg-surface p-5">
-      <h2 className="text-[14.5px] font-semibold">{title}</h2>
+    <section className="flex flex-col gap-3 rounded-card border border-border-subtle bg-surface p-5">
+      <h2 className="text-[14px] font-medium">{title}</h2>
       {children}
     </section>
   );

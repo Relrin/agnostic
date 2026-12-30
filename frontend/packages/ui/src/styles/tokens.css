@@ -55,6 +55,7 @@
   --info-tint: rgb(125 166 255 / 0.14);
   --info-tint-strong: rgb(125 166 255 / 0.35);
   --modified: #7da6ff;
+  --success: #4cc38a;
 
   /* 2.5 Entities and categories */
   --entity-agent: #7da6ff;
@@ -62,6 +63,8 @@
   --entity-team-text: #cdbbff;
   --entity-workflow: #59d4e8;
   --entity-fn: #a9afb8;
+  --entity-tool: #f2b54b;
+  --entity-model: #8fe0d0;
   --node-condition: #f2b54b;
   --node-loop: #f28fc0;
   --node-loop-bg: #1a1418;
@@ -125,7 +128,7 @@
   --control-h-32: 32px;
   --control-h-30: 30px;
   --control-h-28: 28px;
-  --cell-py: 10px;
+  --cell-py: 12px;
   --row-h: 36px;
 
   /* shadcn/ui variable names, aliased so `shadcn add <component>` output keeps working */

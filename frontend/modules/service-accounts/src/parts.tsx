@@ -1,32 +1,28 @@
-// Small pieces shared by the table, the detail aside and the create sheet: instance chips, the step-up notice
+// Small pieces shared by the table, the detail aside and the create panel: instance names, the step-up notice
 // and the show-once view of freshly issued tokens.
 import type { InstanceRefOut, IssuedTokenOut } from "@agnostic/api";
 import { useInstances } from "@agnostic/core";
-import { Button, Callout, CodeBlock, cn } from "@agnostic/ui";
+import { Button, Callout, CodeBlock, cn, toast } from "@agnostic/ui";
 import { CircleCheck } from "lucide-react";
-import { useId, type ReactNode } from "react";
+import { useId, useState, type ReactNode } from "react";
 
 import { envOf, formatDate, KIND_LABELS, type EnvTag } from "./service-accounts-api";
 
-const ENV_DOT: Record<EnvTag, string> = {
-  production: "bg-warning",
-  staging: "bg-info",
-  development: "bg-fg-muted",
+const ENV_TEXT: Record<EnvTag, string> = {
+  production: "text-warning",
+  staging: "text-info",
+  development: "text-fg-secondary",
 };
 
-/** `● prod-agentos`: mono, with a dot in the instance's environment colour. */
+/** `prod-agentos` in mono, tinted by the instance's environment (named in the title). */
 export function InstanceChip({ instance, env }: { instance: InstanceRefOut; env: EnvTag | undefined }) {
   return (
-    <span
+    <code
       title={env ? `${instance.display_name} · ${env}` : instance.display_name}
-      className="inline-flex items-center gap-1.5 rounded-badge border border-border px-1.5 py-0.5 font-mono text-[11.5px] whitespace-nowrap text-fg-secondary"
+      className={cn("font-mono text-[12px] whitespace-nowrap", env ? ENV_TEXT[env] : "text-fg-secondary")}
     >
-      <span
-        aria-hidden
-        className={cn("size-1.5 shrink-0 rounded-full", env ? ENV_DOT[env] : "bg-fg-muted")}
-      />
       {instance.slug}
-    </span>
+    </code>
   );
 }
 
@@ -34,7 +30,7 @@ export function InstanceChips({ instances }: { instances: readonly InstanceRefOu
   const known = useInstances();
   if (instances.length === 0) return <span className="text-fg-muted">—</span>;
   return (
-    <span className="flex flex-wrap gap-1">
+    <span className="flex flex-wrap gap-x-3 gap-y-1">
       {instances.map((instance) => (
         <InstanceChip key={instance.id} instance={instance} env={envOf(known.data, instance)} />
       ))}
@@ -55,7 +51,7 @@ export function Section({
   return (
     <section aria-labelledby={id} className="flex flex-col gap-2.5">
       <div className="flex items-center justify-between gap-2">
-        <h3 id={id} className="text-[13px] font-semibold">
+        <h3 id={id} className="text-[14px] font-medium">
           {title}
         </h3>
         {action}
@@ -73,10 +69,7 @@ export function ReauthNotice() {
       tone="warning"
       title="Confirm it's you"
       action={
-        <a
-          href={`/login?next=${encodeURIComponent(next)}`}
-          className="text-[13px] text-info hover:text-info-hover"
-        >
+        <a href={`/login?next=${encodeURIComponent(next)}`} className="text-[13px]">
           Sign in again
         </a>
       }
@@ -93,15 +86,58 @@ function tokenTitle(token: IssuedTokenOut): string {
     : KIND_LABELS[token.kind];
 }
 
-/** Tokens returned once by create, issue or rotate, with a curl sample each. */
+/** One freshly issued token: the value with a Copy button, its prefix and expiry, and a curl sample. */
+function TokenReveal({ token, titled }: { token: IssuedTokenOut; titled: boolean }) {
+  const [copied, setCopied] = useState(false);
+  const title = tokenTitle(token);
+  const copy = () => {
+    void navigator.clipboard.writeText(token.token).then(
+      () => {
+        setCopied(true);
+        toast.success("Token copied");
+      },
+      () => toast.error("Couldn't copy to the clipboard"),
+    );
+  };
+  return (
+    <li className="flex flex-col gap-2">
+      {titled && <span className="text-[12px] text-fg-secondary">{title}</span>}
+      <div className="flex items-center gap-2 rounded-control border border-border-input bg-inset py-2 pr-2 pl-3">
+        <code className="min-w-0 flex-1 font-mono text-[13px] break-all">{token.token}</code>
+        <Button variant="primary" size="32" onClick={copy}>
+          {copied ? "Copied" : "Copy token"}
+          {titled && <span className="sr-only">, {title}</span>}
+        </Button>
+      </div>
+      <p className="text-[12px] text-fg-muted">
+        Prefix <code className="font-mono">{token.prefix}…</code>
+        {token.expires_at ? ` · expires ${formatDate(token.expires_at)}` : " · no expiry"}
+      </p>
+      <CodeBlock title="Use it as a bearer token" code={token.curl} />
+    </li>
+  );
+}
+
+/** The issued tokens, each shown once. */
+export function TokenReveals({ tokens }: { tokens: readonly IssuedTokenOut[] }) {
+  return (
+    <ul aria-label={tokens.length === 1 ? "New token" : "New tokens"} className="flex flex-col gap-6">
+      {tokens.map((token) => (
+        <TokenReveal key={token.id} token={token} titled={tokens.length > 1} />
+      ))}
+    </ul>
+  );
+}
+
+/** Tokens returned once by issue or rotate, inside the token dialog. */
 export function ShowOnce({
   heading,
   tokens,
   note,
-  renderTitle = (text) => <h2 className="text-[17px] font-semibold">{text}</h2>,
+  renderTitle = (text) => <h2 className="text-[16px] font-medium">{text}</h2>,
   onDone,
 }: {
-  /** "sa:airflow-nightly created". */
+  /** "sa:zendesk-bridge token rotated". */
   heading: string;
   tokens: readonly IssuedTokenOut[];
   note?: ReactNode;
@@ -123,20 +159,9 @@ export function ShowOnce({
         token is stored as a hash.
       </Callout>
       {note}
-      <ul className="flex flex-col gap-4">
-        {tokens.map((token) => (
-          <li key={token.id} className="flex flex-col gap-2">
-            <CodeBlock title={tokenTitle(token)} code={token.token} className="border-accent/60" />
-            <p className="text-[12px] text-fg-muted">
-              Prefix <code className="font-mono">{token.prefix}…</code>
-              {token.expires_at ? ` · expires ${formatDate(token.expires_at)}` : " · no expiry"}
-            </p>
-            <CodeBlock title="Use it as a bearer token" code={token.curl} />
-          </li>
-        ))}
-      </ul>
+      <TokenReveals tokens={tokens} />
       <div className="flex justify-end">
-        <Button variant="primary" size="34" onClick={onDone}>
+        <Button variant="outline" size="32" onClick={onDone}>
           I&apos;ve stored it
         </Button>
       </div>

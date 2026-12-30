@@ -1,5 +1,6 @@
 import { contextDeleteUserLearnings, describeError } from "@agnostic/api";
 import { PermissionGate, formatRelative, useCan } from "@agnostic/core";
+import { CodeEditor } from "@agnostic/editor";
 import {
   Badge,
   Button,
@@ -17,13 +18,12 @@ import {
   SelectItem,
   SelectTrigger,
   SelectValue,
-  Textarea,
   toast,
 } from "@agnostic/ui";
 import { useMutation } from "@tanstack/react-query";
-import { useId, useState, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 
-import { LEARNING_TYPES, humanize, useLearningActions, type Learning } from "./learnings-api";
+import { LEARNING_TYPES, humanize, typeLabel, useLearningActions, type Learning } from "./learnings-api";
 
 type View = "readable" | "raw";
 const ALL = "all";
@@ -61,24 +61,26 @@ export function LearningDetail({
   const actions = useLearningActions(instance);
   const canWrite = useCan("learnings:write", instance).allowed === true;
   const [view, setView] = useState<View>("readable");
-  const ids = useId();
   const [content, setContent] = useState(text(record.content));
   const [metadata, setMetadata] = useState(text(record.metadata));
   const [error, setError] = useState<string | undefined>(undefined);
   const dirty = content !== text(record.content) || metadata !== text(record.metadata);
 
-  const facts: { label: string; value: ReactNode }[] = [
-    { label: "learning_type", value: record.learning_type },
-    { label: "user_id", value: record.user_id ?? "null" },
-    { label: "agent_id", value: record.agent_id ?? record.team_id ?? "—" },
+  const facts: { label: string; value: ReactNode; mono?: boolean }[] = [
+    { label: "User", value: record.user_id ?? "Shared", mono: record.user_id !== null },
+    {
+      label: record.team_id && !record.agent_id ? "Team" : "Agent",
+      value: record.agent_id ?? record.team_id ?? "—",
+      mono: true,
+    },
     ...(record.learning_type === "session_context"
-      ? [{ label: "session_id", value: record.session_id ?? "—" }]
+      ? [{ label: "Session", value: record.session_id ?? "—", mono: true }]
       : []),
-    ...(record.namespace ? [{ label: "namespace", value: record.namespace }] : []),
+    ...(record.namespace ? [{ label: "Namespace", value: record.namespace, mono: true }] : []),
     ...(record.learning_type === "entity_memory"
-      ? [{ label: "entity", value: `${record.entity_type ?? "—"} / ${record.entity_id ?? "—"}` }]
+      ? [{ label: "Entity", value: `${record.entity_type ?? "—"} / ${record.entity_id ?? "—"}`, mono: true }]
       : []),
-    { label: "updated_at", value: formatRelative(record.updated_at) },
+    { label: "Updated", value: formatRelative(record.updated_at) },
   ];
 
   const save = () => {
@@ -90,7 +92,7 @@ export function LearningDetail({
       };
       setError(undefined);
       actions.save.mutate(body, {
-        onSuccess: () => toast.success("Record saved"),
+        onSuccess: () => toast.success("Learning saved"),
         onError: (problem) => toast.error(describeError(problem).reason),
       });
     } catch (problem) {
@@ -98,19 +100,19 @@ export function LearningDetail({
     }
   };
 
+  const metadataEntries = Object.entries(record.metadata ?? {});
+
   return (
     <div className="flex min-w-0 flex-[3_1_480px] flex-col gap-4">
       <section
-        aria-label="Record"
-        className="flex flex-col gap-4 rounded-card border border-border bg-surface p-4"
+        aria-label="Learning"
+        className="flex flex-col gap-4 rounded-panel border border-border-subtle bg-surface p-4"
       >
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="flex min-w-0 flex-col gap-1.5">
-            <h2 className="font-mono text-[15px] font-semibold break-all">{record.learning_id}</h2>
+            <h2 className="font-mono text-[16px] font-medium break-all">{record.learning_id}</h2>
             <span className="flex flex-wrap items-center gap-2">
-              <Badge className="bg-[rgba(183,156,255,0.14)] text-[#CDBBFF] normal-case">
-                {record.learning_type}
-              </Badge>
+              <Badge tone="outline">{typeLabel(record.learning_type)}</Badge>
               {idScheme && <span className="text-[12px] text-fg-muted">{idScheme}</span>}
             </span>
           </div>
@@ -127,80 +129,82 @@ export function LearningDetail({
         <dl className="grid grid-cols-[repeat(auto-fit,minmax(150px,1fr))] gap-3">
           {facts.map((fact) => (
             <div key={fact.label} className="flex min-w-0 flex-col gap-0.5">
-              <dt className="font-mono text-[11px] text-fg-muted">{fact.label}</dt>
-              <dd className="truncate font-mono text-[12.5px]">{fact.value}</dd>
+              <dt className="text-[12px] text-fg-muted">{fact.label}</dt>
+              <dd className={fact.mono ? "truncate font-mono text-[13px]" : "truncate text-[13px]"}>
+                {fact.value}
+              </dd>
             </div>
           ))}
         </dl>
 
         {view === "readable" ? (
-          <div className="flex flex-col rounded-tile border border-border">
-            <div className="border-b border-border-subtle px-3 py-1.5 font-mono text-[11px] text-fg-muted">
-              content
-            </div>
-            <dl className="flex flex-col divide-y divide-border-subtle">
-              {Object.entries(record.content ?? {}).map(([key, value]) => (
-                <div
-                  key={key}
-                  className="grid grid-cols-[minmax(120px,180px)_1fr] gap-3 px-3 py-2 text-[13px]"
-                >
-                  <dt className="text-fg-muted">{humanize(key)}</dt>
-                  <dd className="flex flex-col gap-0.5">
-                    {lines(value).map((line, index) => (
-                      <span key={index}>{line}</span>
-                    ))}
-                  </dd>
-                </div>
-              ))}
-            </dl>
-            <div className="flex flex-wrap items-center gap-1.5 border-t border-border-subtle px-3 py-2 text-[12px] text-fg-muted">
-              metadata:
-              {Object.entries(record.metadata ?? {}).length === 0
-                ? " none"
-                : Object.entries(record.metadata ?? {}).map(([key, value]) => (
-                    <span
+          <>
+            <section aria-labelledby="learning-content" className="flex flex-col gap-2">
+              <h3 id="learning-content" className="text-[14px] font-medium">
+                Content
+              </h3>
+              <dl className="flex flex-col divide-y divide-border-subtle border-y border-border-subtle">
+                {Object.entries(record.content ?? {}).map(([key, value]) => (
+                  <div key={key} className="grid grid-cols-[minmax(120px,180px)_1fr] gap-3 py-2 text-[13px]">
+                    <dt className="text-fg-muted">{humanize(key)}</dt>
+                    <dd className="flex flex-col gap-0.5">
+                      {lines(value).map((line, index) => (
+                        <span key={index}>{line}</span>
+                      ))}
+                    </dd>
+                  </div>
+                ))}
+              </dl>
+            </section>
+            <section aria-labelledby="learning-metadata" className="flex flex-col gap-2">
+              <h3 id="learning-metadata" className="text-[14px] font-medium">
+                Metadata
+              </h3>
+              {metadataEntries.length === 0 ? (
+                <p className="text-[13px] text-fg-muted">None</p>
+              ) : (
+                <dl className="flex flex-col divide-y divide-border-subtle border-y border-border-subtle">
+                  {metadataEntries.map(([key, value]) => (
+                    <div
                       key={key}
-                      className="rounded-badge border border-border px-1.5 py-0.5 font-mono text-[11px]"
+                      className="grid grid-cols-[minmax(120px,180px)_1fr] gap-3 py-2 text-[13px]"
                     >
-                      {key}: {typeof value === "string" ? value : JSON.stringify(value)}
-                    </span>
+                      <dt className="text-fg-muted">{humanize(key)}</dt>
+                      <dd className="font-mono text-[12px]">
+                        {typeof value === "string" ? value : JSON.stringify(value)}
+                      </dd>
+                    </div>
                   ))}
-            </div>
-          </div>
+                </dl>
+              )}
+            </section>
+          </>
         ) : (
           <div className="flex flex-col gap-3">
-            <label
-              htmlFor={`${ids}-content`}
-              className="flex flex-col gap-1 font-mono text-[11px] text-fg-muted"
-            >
-              content
-              <Textarea
-                id={`${ids}-content`}
-                rows={8}
-                readOnly={!canWrite}
+            <div className="flex flex-col gap-1">
+              <span className="text-[12px] text-fg-secondary">Content</span>
+              <CodeEditor
+                ariaLabel="Content (JSON)"
+                language="json"
                 value={content}
-                onChange={(event) => {
-                  setContent(event.target.value);
-                }}
-              />
-            </label>
-            <label
-              htmlFor={`${ids}-metadata`}
-              className="flex flex-col gap-1 font-mono text-[11px] text-fg-muted"
-            >
-              metadata
-              <Textarea
-                id={`${ids}-metadata`}
-                rows={4}
                 readOnly={!canWrite}
-                value={metadata}
-                onChange={(event) => {
-                  setMetadata(event.target.value);
-                }}
+                onChange={setContent}
+                className="max-h-[360px] min-h-40"
               />
-            </label>
+            </div>
+            <div className="flex flex-col gap-1">
+              <span className="text-[12px] text-fg-secondary">Metadata</span>
+              <CodeEditor
+                ariaLabel="Metadata (JSON)"
+                language="json"
+                value={metadata}
+                readOnly={!canWrite}
+                onChange={setMetadata}
+                className="max-h-[200px] min-h-20"
+              />
+            </div>
             {error && (
-              <p role="alert" className="text-[12.5px] text-danger">
+              <p role="alert" className="text-[13px] text-danger">
                 {error}
               </p>
             )}
@@ -208,40 +212,31 @@ export function LearningDetail({
         )}
 
         <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border-subtle pt-3">
-          <span className="text-[12px] text-fg-muted">
-            Saving replaces <code className="font-mono">content</code> and{" "}
-            <code className="font-mono">metadata</code> ·{" "}
-            <code className="font-mono">PATCH /learnings/{"{learning_id}"}</code>
-          </span>
-          <div className="flex gap-2">
-            <PermissionGate scope="learnings:delete" instance={instance}>
-              <DeleteRecord record={record} actions={actions} onDeleted={onDeleted} />
-            </PermissionGate>
-            {canWrite && (
-              <>
-                <Button
-                  variant="outline"
-                  size="30"
-                  disabled={!dirty}
-                  onClick={() => {
-                    setContent(text(record.content));
-                    setMetadata(text(record.metadata));
-                    setError(undefined);
-                  }}
-                >
-                  Discard
-                </Button>
-                <Button
-                  variant="primary"
-                  size="30"
-                  disabled={!dirty || actions.save.isPending}
-                  onClick={save}
-                >
-                  {actions.save.isPending ? "Saving…" : "Save"}
-                </Button>
-              </>
-            )}
-          </div>
+          <PermissionGate scope="learnings:delete" instance={instance}>
+            <DeleteRecord record={record} actions={actions} onDeleted={onDeleted} />
+          </PermissionGate>
+          {canWrite && (
+            <div className="ml-auto flex items-center gap-2">
+              <span className="text-[12px] text-fg-muted">
+                {view === "raw" ? "Saving replaces content and metadata." : "Edit in Raw JSON."}
+              </span>
+              <Button
+                variant="outline"
+                size="32"
+                disabled={!dirty}
+                onClick={() => {
+                  setContent(text(record.content));
+                  setMetadata(text(record.metadata));
+                  setError(undefined);
+                }}
+              >
+                Discard changes
+              </Button>
+              <Button variant="primary" size="32" disabled={!dirty || actions.save.isPending} onClick={save}>
+                {actions.save.isPending ? "Saving…" : "Save learning"}
+              </Button>
+            </div>
+          )}
         </div>
       </section>
 
@@ -268,17 +263,17 @@ function DeleteRecord({
     <Dialog open={open} onOpenChange={setOpen}>
       <Button
         variant="destructive-text"
-        size="30"
+        size="32"
         onClick={() => {
           setOpen(true);
         }}
       >
-        Delete record
+        Delete learning
       </Button>
       <DialogContent>
         <DialogHeader>
           <DialogTitle>Delete {record.learning_id}?</DialogTitle>
-          <DialogDescription>Agents stop loading this record. This can&apos;t be undone.</DialogDescription>
+          <DialogDescription>Agents stop loading this learning. This can&apos;t be undone.</DialogDescription>
         </DialogHeader>
         <DialogFooter>
           <DialogClose asChild>
@@ -296,7 +291,7 @@ function DeleteRecord({
                 {
                   onSuccess: () => {
                     setOpen(false);
-                    toast.success("Record deleted");
+                    toast.success("Learning deleted");
                     onDeleted();
                   },
                   onError: (problem) => toast.error(describeError(problem).reason),
@@ -304,7 +299,7 @@ function DeleteRecord({
               );
             }}
           >
-            Delete record
+            Delete learning
           </Button>
         </DialogFooter>
       </DialogContent>
@@ -337,7 +332,7 @@ function DeleteUserLearnings({
       setConfirm("");
       await onDeleted();
       toast.success(
-        `Deleted ${result.deleted === null ? "the" : String(result.deleted)} learnings of ${user}${type === ALL ? "" : ` (${type})`}`,
+        `Deleted ${result.deleted === null ? "the" : String(result.deleted)} learnings of ${user}${type === ALL ? "" : ` (${typeLabel(type)})`}`,
       );
     },
     onError: (problem) => toast.error(describeError(problem).reason),
@@ -349,10 +344,10 @@ function DeleteUserLearnings({
       aria-label={`Delete learnings for ${user}`}
       className="flex flex-col gap-3 rounded-card border border-danger/35 bg-danger/4 p-4"
     >
-      <h3 className="text-[13.5px] font-semibold">
+      <h3 className="text-[14px] font-medium">
         Delete learnings for <code className="font-mono">{user}</code>
       </h3>
-      <p className="text-[12.5px] text-fg-secondary">
+      <p className="text-[13px] text-fg-secondary">
         Use for data-deletion requests. Removes every learning this user owns, or one type only. Memories and
         sessions are separate. Needs <code className="font-mono">learnings:delete</code>.
       </p>
@@ -365,7 +360,7 @@ function DeleteUserLearnings({
             <SelectItem value={ALL}>All types</SelectItem>
             {LEARNING_TYPES.map((item) => (
               <SelectItem key={item} value={item}>
-                {item} only
+                {typeLabel(item)} only
               </SelectItem>
             ))}
           </SelectContent>
@@ -388,7 +383,7 @@ function DeleteUserLearnings({
             remove.mutate();
           }}
         >
-          {remove.isPending ? "Deleting…" : "Delete all"}
+          {remove.isPending ? "Deleting…" : "Delete learnings"}
         </Button>
       </div>
     </section>

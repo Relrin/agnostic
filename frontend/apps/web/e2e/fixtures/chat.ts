@@ -118,6 +118,19 @@ export async function stubGateway(
         })),
       );
     }
+    // The session list's Runs column reads the light previews.
+    if (method === "GET" && path === `sessions/${RUN.session_id}/run-previews`) {
+      return json(
+        route,
+        state.runs.map((run) => ({
+          run_id: RUN.run_id,
+          agent_id: "support-triage",
+          status: run.status,
+          parent_run_id: null,
+          created_at: "2026-11-01T10:42:00Z",
+        })),
+      );
+    }
     if (method === "POST" && path === "agents/support-triage/runs") {
       state.runs.push({ status: "PAUSED" });
       return route.fulfill({ contentType: "text/event-stream", body: sse(paused) });

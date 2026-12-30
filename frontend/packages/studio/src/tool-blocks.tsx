@@ -23,6 +23,7 @@ import {
   ToolMark,
   cn,
   type BadgeProps,
+  NativeSelect,
 } from "@agnostic/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, Search, X } from "lucide-react";
@@ -313,7 +314,7 @@ export function ToolPicker({
             <div className="-mr-2 flex max-h-[60vh] flex-col gap-5 overflow-y-auto pr-2">
               {grouped.map((section) => (
                 <section key={section.id} aria-label={section.title} className="flex flex-col gap-2">
-                  <h3 className="flex items-baseline gap-2 text-[12px] font-semibold text-fg">
+                  <h3 className="flex items-baseline gap-2 text-[12px] font-medium text-fg">
                     {section.title}
                     <span className="font-normal text-fg-muted">{section.hint}</span>
                   </h3>
@@ -343,14 +344,14 @@ export function ToolPicker({
               ))}
               {instance && (
                 <section aria-label="Agno toolkits" className="flex flex-col gap-2">
-                  <h3 className="flex items-baseline gap-2 text-[12px] font-semibold text-fg">
+                  <h3 className="flex items-baseline gap-2 text-[12px] font-medium text-fg">
                     Agno toolkits
                     <span className="font-normal text-fg-muted">Configure one yourself</span>
                   </h3>
                   {toolkits.isPending && <p className="text-[12px] text-fg-muted">Loading toolkits…</p>}
                   {categories.map((category) => (
                     <div key={category} className="flex flex-col gap-1.5">
-                      <p className="text-[11px] font-medium tracking-[0.04em] text-fg-muted uppercase">
+                      <p className="text-[12px] font-medium text-fg-muted">
                         {CATEGORY_LABEL[category] ?? category}
                       </p>
                       <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
@@ -584,9 +585,8 @@ function ParamControl({
       {label}
       {param.description && <span className="text-fg-muted">{param.description}</span>}
       {param.type === "choice" && !param.secret ? (
-        <select
+        <NativeSelect
           aria-label={param.name}
-          className="h-8 rounded-control border border-border-input bg-surface px-2 text-[12.5px]"
           value={typeof value === "string" ? value : ""}
           onChange={(event) => {
             onChange(param.name, event.target.value);
@@ -598,7 +598,7 @@ function ParamControl({
               {String(choice)}
             </option>
           ))}
-        </select>
+        </NativeSelect>
       ) : (
         <Input
           aria-label={param.name}

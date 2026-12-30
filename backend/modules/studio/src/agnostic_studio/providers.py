@@ -25,6 +25,7 @@ from agnostic_studio.application.ports import (
 from agnostic_studio.application.promotions import Promotions
 from agnostic_studio.application.publishing import Publisher
 from agnostic_studio.application.source import SourceCode
+from agnostic_studio.application.steps import WorkflowSteps
 from agnostic_studio.application.testing import DraftRuns
 from agnostic_studio.application.validation import Validator
 from agnostic_studio.application.workflows import Workflows
@@ -47,6 +48,7 @@ class StudioProvider(Provider):
     codegen = provide(Codegen)
     promotions = provide(Promotions)
     draft_runs = provide(DraftRuns)
+    workflow_steps = provide(WorkflowSteps)
     source = provide(SourceCode)
     publish_hold = provide(NoPublishHold, provides=PublishHold)
     tool_catalog = provide(NoToolCatalog, provides=ToolCatalogLookup)

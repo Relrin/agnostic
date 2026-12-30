@@ -22,11 +22,17 @@ import { useMutation } from "@tanstack/react-query";
 import { ShieldX } from "lucide-react";
 import { useId, useState, type ReactElement } from "react";
 
-import { LEARNING_TYPES, useLearningActions, type Learning, type LearningType } from "./learnings-api";
+import {
+  LEARNING_TYPES,
+  typeLabel,
+  useLearningActions,
+  type Learning,
+  type LearningType,
+} from "./learnings-api";
 
 const IDENTITY_KEYED: readonly LearningType[] = ["user_profile", "user_memory"];
 
-/** "+ New record": type, owner fields and JSON content; identity-keyed types get their id from AgentOS. */
+/** "New learning": type, owner fields and JSON content; identity-keyed types get their id from AgentOS. */
 export function NewRecordDialog({
   instance,
   type: initialType,
@@ -103,7 +109,7 @@ export function NewRecordDialog({
       <DialogTrigger asChild>{trigger}</DialogTrigger>
       <DialogContent className="max-w-xl">
         <DialogHeader>
-          <DialogTitle>New learning record</DialogTitle>
+          <DialogTitle>New learning</DialogTitle>
           <DialogDescription>
             {IDENTITY_KEYED.includes(type)
               ? "This type has one record per user: AgentOS derives the id, and refuses a second one."
@@ -117,26 +123,26 @@ export function NewRecordDialog({
               setType(value as LearningType);
             }}
           >
-            <SelectTrigger aria-label="learning_type" className="h-8 font-mono">
+            <SelectTrigger aria-label="Type" className="h-8">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
               {LEARNING_TYPES.map((item) => (
                 <SelectItem key={item} value={item}>
-                  {item}
+                  {typeLabel(item)}
                 </SelectItem>
               ))}
             </SelectContent>
           </Select>
-          {field("user_id", "user_id")}
-          {field("agent_id", "agent_id")}
-          {field("namespace", "namespace")}
-          {type === "session_context" && field("session_id", "session_id")}
-          {type === "entity_memory" && field("entity_type", "entity_type")}
-          {type === "entity_memory" && field("entity_id", "entity_id")}
+          {field("user_id", "User ID")}
+          {field("agent_id", "Agent ID")}
+          {field("namespace", "Namespace")}
+          {type === "session_context" && field("session_id", "Session ID")}
+          {type === "entity_memory" && field("entity_type", "Entity type")}
+          {type === "entity_memory" && field("entity_id", "Entity ID")}
         </div>
-        <label htmlFor={`${ids}-content`} className="flex flex-col gap-1 font-mono text-[11px] text-fg-muted">
-          content
+        <label htmlFor={`${ids}-content`} className="flex flex-col gap-1 text-[12px] text-fg-secondary">
+          Content
           <Textarea
             id={`${ids}-content`}
             rows={6}
@@ -146,11 +152,8 @@ export function NewRecordDialog({
             }}
           />
         </label>
-        <label
-          htmlFor={`${ids}-metadata`}
-          className="flex flex-col gap-1 font-mono text-[11px] text-fg-muted"
-        >
-          metadata
+        <label htmlFor={`${ids}-metadata`} className="flex flex-col gap-1 text-[12px] text-fg-secondary">
+          Metadata
           <Textarea
             id={`${ids}-metadata`}
             rows={2}
@@ -161,7 +164,7 @@ export function NewRecordDialog({
           />
         </label>
         {error && (
-          <p role="alert" className="text-[12.5px] text-danger">
+          <p role="alert" className="text-[13px] text-danger">
             {error}
           </p>
         )}
@@ -172,7 +175,7 @@ export function NewRecordDialog({
             </Button>
           </DialogClose>
           <Button variant="primary" size="32" disabled={actions.create.isPending} onClick={create}>
-            Create record
+            Create learning
           </Button>
         </DialogFooter>
       </DialogContent>
@@ -245,8 +248,8 @@ export function DataSubjectDialog() {
         ) : (
           <div className="flex flex-col gap-2">
             <Input
-              aria-label="user_id"
-              placeholder="user_id, e.g. cus_48213"
+              aria-label="User ID"
+              placeholder="User ID, e.g. cus_48213"
               mono
               value={user}
               onChange={(event) => {
@@ -256,7 +259,7 @@ export function DataSubjectDialog() {
             <Input
               aria-label="Confirmation"
               placeholder={
-                user.trim() ? `Type ${user.trim()} to confirm` : "Type the user_id again to confirm"
+                user.trim() ? `Type ${user.trim()} to confirm` : "Type the user ID again to confirm"
               }
               mono
               value={confirm}

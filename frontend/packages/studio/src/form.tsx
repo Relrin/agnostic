@@ -1,5 +1,6 @@
 // The config form: schema-driven sections (one accordion each, with a one-line summary while closed), a control per
-// field widget, registry pickers, "Changed from X in vN" hints and L8 line-link badges into the code pane.
+// field widget, registry pickers, changed fields outlined (what they were in vN in a tooltip) and L8 line-link
+// badges into the code pane.
 import type { RegistryEntryOut, SpanOut } from "@agnostic/api";
 import {
   Accordion,
@@ -78,21 +79,21 @@ export function fieldId(path: string): string {
   return `field-${path.replace(/[[\].]/g, "-")}`;
 }
 
-/** The base value differs: "Changed from 0.7 in v3" (or "New since v3"). */
-function ChangedHint({ name, ctx }: { name: string; ctx: FormContext }) {
+/** "Changed from 0.7 in v3" (or "New since v3") when the base value differs; lists are marked item by item. */
+function changedText(name: string, ctx: FormContext): string | undefined {
   const base = ctx.base;
-  if (!base?.config) return null;
+  if (!base?.config) return undefined;
   const before = base.config[name];
   const after = ctx.config[name];
-  if (same(before, after) || Array.isArray(after)) return null;
-  return (
-    <p className="text-[11.5px] text-fg-muted">
-      {before === undefined
-        ? `New since v${String(base.version)}`
-        : `Changed from ${display(before)} in v${String(base.version)}`}
-    </p>
-  );
+  if (same(before, after) || Array.isArray(after)) return undefined;
+  return before === undefined
+    ? `New since v${String(base.version)}`
+    : `Changed from ${display(before)} in v${String(base.version)}`;
 }
+
+// A changed field's control gets a warning outline, whatever kind of control it is.
+const CHANGED_OUTLINE =
+  "[&_[data-slot=combobox-trigger]]:border-warning [&_[data-slot=input]]:border-warning [&_[data-slot=native-select]_select]:border-warning [&_[data-slot=select-trigger]]:border-warning [&_[data-slot=textarea]]:border-warning";
 
 function LineLink({ path, ctx }: { path: string; ctx: FormContext }) {
   const span = ctx.spans[path];
@@ -123,27 +124,35 @@ function FieldFrame({
 }) {
   const id = fieldId(name);
   const focused = ctx.focusedPath === name;
+  const changed = changedText(name, ctx);
   return (
     <div
-      className={cn("flex flex-col gap-1.5 rounded-control", focused && "ring-[3px] ring-accent/14")}
+      className={cn(
+        "flex flex-col gap-2 rounded-control",
+        focused && "ring-[3px] ring-accent/14",
+        changed && CHANGED_OUTLINE,
+      )}
+      title={changed}
       onFocus={() => {
         if (ctx.spans[name]) ctx.onFocusPath(name);
       }}
     >
       {!inline && (
         <div className="flex items-center gap-2">
-          <label htmlFor={id} className="text-[12.5px] font-medium text-fg-secondary">
+          <label htmlFor={id} className="text-[12px] text-fg-secondary">
             {info.label}
           </label>
-          {info.legacy && <Badge tone="warning">legacy</Badge>}
+          {info.legacy && <Badge tone="warning">Legacy</Badge>}
+          {changed && <span aria-hidden className="size-1.5 rounded-full bg-warning" />}
           <span className="flex-1" />
           <LineLink path={name} ctx={ctx} />
         </div>
       )}
       {children(id)}
       {inline && <LineLink path={name} ctx={ctx} />}
-      {info.help && !inline && <p className="text-[11.5px] text-fg-muted">{info.help}</p>}
-      <ChangedHint name={name} ctx={ctx} />
+      {info.help && !inline && <p className="text-[12px] text-fg-muted">{info.help}</p>}
+      {/* The tooltip is mouse-only; screen readers get the same words in reading order. */}
+      {changed && <p className="sr-only">{changed}</p>}
     </div>
   );
 }
@@ -220,7 +229,7 @@ function ModelField({ name, ctx }: { name: string; ctx: FormContext }) {
         }}
       />
       {current && (
-        <p className={cn("font-mono text-[11.5px]", entry ? "text-fg-muted" : "text-danger")}>
+        <p className={cn("font-mono text-[12px]", entry ? "text-fg-muted" : "text-danger")}>
           {entry ? entry.meta : `${current} isn't registered on this instance.`}
         </p>
       )}
@@ -273,8 +282,8 @@ function InstructionsField({ name, ctx }: { name: string; ctx: FormContext }) {
           return (
             <div
               className={cn(
-                "flex items-start gap-2 rounded-[7px] border bg-inset px-2 py-1.5",
-                fresh ? "border-accent/40 bg-accent/5" : "border-border-input",
+                "flex items-start gap-2 rounded-control border bg-inset px-2 py-1.5",
+                fresh ? "border-accent/40" : "border-border-input",
                 ctx.focusedPath === path && "ring-[3px] ring-accent/14",
               )}
             >
@@ -283,7 +292,7 @@ function InstructionsField({ name, ctx }: { name: string; ctx: FormContext }) {
                 id={fieldId(path)}
                 aria-label={`Instruction ${String(state.index + 1)}`}
                 rows={1}
-                className="[field-sizing:content] min-h-0 flex-1 resize-none border-0 bg-transparent p-0 text-[12.5px]"
+                className="[field-sizing:content] min-h-0 flex-1 resize-none border-0 bg-transparent p-0 font-sans text-[13px]"
                 value={item.value}
                 readOnly={ctx.readOnly ?? false}
                 onFocus={() => {
@@ -295,7 +304,7 @@ function InstructionsField({ name, ctx }: { name: string; ctx: FormContext }) {
                   update(next);
                 }}
               />
-              {fresh && <span className="font-mono text-[10.5px] text-accent">new</span>}
+              {fresh && <span className="self-center text-[12px] text-success">New</span>}
               <LineLink path={path} ctx={ctx} />
               {!ctx.readOnly && (
                 <Button
@@ -618,7 +627,7 @@ export function RawConfigEditor({ ctx }: { ctx: FormContext }) {
         ctx.onChange(() => next);
       }}
       footer={
-        <p className="text-[11.5px] text-fg-muted">
+        <p className="text-[12px] text-fg-muted">
           Unknown keys are kept as they are, so settings from newer agno versions survive.
         </p>
       }
@@ -632,6 +641,8 @@ export function ConfigForm({
   ctx,
   custom = {},
   ariaLabel,
+  exclude = [],
+  variant = "card",
 }: {
   sections: readonly Section[];
   fields: Record<string, FieldInfo>;
@@ -639,17 +650,27 @@ export function ConfigForm({
   /** Sections rendered by the caller instead of field by field (the team's mode cards, its members). */
   custom?: Record<string, ReactNode>;
   ariaLabel: string;
+  /** Fields the caller shows elsewhere; a section left with none of its fields is dropped. */
+  exclude?: readonly string[];
+  /** "card": a rounded box; "flush": edge to edge, for a pane that draws its own borders. */
+  variant?: "card" | "flush";
 }) {
   return (
-    <Accordion aria-label={ariaLabel}>
+    <Accordion
+      aria-label={ariaLabel}
+      className={cn(
+        variant === "flush" && "rounded-none border-0 border-b border-border-subtle bg-transparent",
+      )}
+    >
       {/* The coding-agent settings are a section of their own, shown by the editor for agents that carry them. */}
       {sections
         .filter((section) => section.id !== CODING_SECTION || section.id in custom)
         .map((section) => {
           const shown = section.fields.filter((name) => {
             const info = fields[name];
-            return info && (!info.legacy || ctx.config[name] !== undefined);
+            return info && !exclude.includes(name) && (!info.legacy || ctx.config[name] !== undefined);
           });
+          if (exclude.length > 0 && shown.length === 0 && !(section.id in custom)) return null;
           return (
             <AccordionSection
               key={section.id}
@@ -657,7 +678,8 @@ export function ConfigForm({
               title={section.label}
               summary={sectionSummary(section.id, ctx.config)}
               defaultOpen={OPEN_BY_DEFAULT.has(section.id)}
-              contentClassName="flex flex-col gap-4"
+              size={variant === "flush" ? "lg" : "default"}
+              contentClassName={cn("flex flex-col gap-4", variant === "flush" && "px-4 pb-4")}
             >
               {custom[section.id] ?? null}
               {!(section.id in custom) &&

@@ -165,7 +165,8 @@ describe("renaming an agent", () => {
     const user = userEvent.setup();
     calls.patches = [];
     renderPage(AgentEditorPage, EDITOR);
-    await user.click(await screen.findByRole("button", { name: "Rename" }));
+    await user.click(await screen.findByRole("button", { name: "More actions" }));
+    await user.click(await screen.findByRole("menuitem", { name: "Rename" }));
     const dialog = await screen.findByRole("dialog", { name: "Rename support-triage" });
     const name = within(dialog).getByRole("textbox", { name: "Name" });
     await user.clear(name);
@@ -219,13 +220,14 @@ describe("AgentEditorPage", () => {
   it("shows the draft against v3 and saves edits with the revision it loaded", async () => {
     const user = userEvent.setup();
     renderPage(AgentEditorPage, EDITOR);
-    expect(await screen.findByText(/Draft v4 · based on v3/)).toBeInTheDocument();
+    // The top bar reads "Draft v4"; what it is based on is in its tooltip and screen-reader text.
+    expect(await screen.findByRole("button", { name: /^Draft v4\. Based on v3\./ })).toBeInTheDocument();
     expect(await screen.findByText("Changed from mock-creative in v3")).toBeInTheDocument();
     expect(await screen.findByRole("button", { name: /View diff against v3/ })).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "Add instruction" }));
     await user.type(screen.getByRole("textbox", { name: "Instruction 3" }), "Never promise refunds.");
-    expect(screen.getByText("new")).toBeInTheDocument();
+    expect(screen.getByText("New")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Save draft" }));
     await waitFor(() => {
       expect(calls.saves).toHaveLength(1);
@@ -280,6 +282,45 @@ describe("AgentEditorPage", () => {
     expect(saved.config.description).toBe("Hand-tuned in code");
   });
 
+  it("formats edited code with Ruff from the code pane", async () => {
+    const user = userEvent.setup();
+    const formats: Record<string, unknown>[] = [];
+    server.use(
+      http.post(`${API}/instances/:instance/studio/parse`, () =>
+        HttpResponse.json({
+          ok: true,
+          config: triageDetail().draft?.config,
+          variable: "support_triage",
+          diagnostics: [],
+          spans: {},
+          code_owned: [],
+          ruff: { available: true, status: "ruff · 0 errors", formatted: false, messages: [] },
+        }),
+      ),
+      http.post(`${API}/instances/:instance/studio/format`, async ({ request }) => {
+        formats.push((await request.json()) as Record<string, unknown>);
+        return HttpResponse.json({
+          code: "x = 1\n",
+          error: null,
+          ruff: { available: true, status: "ruff · 0 errors", formatted: true, messages: [] },
+        });
+      }),
+    );
+    renderPage(AgentEditorPage, EDITOR);
+    const content = await screen.findByRole("textbox", { name: /^Generated agents\// }, { timeout: 5_000 });
+    // Generated code isn't the person's yet, so there is nothing to format.
+    expect(screen.queryByRole("button", { name: "Format document" })).not.toBeInTheDocument();
+    const view = EditorView.findFromDOM(content);
+    if (!view) throw new Error("no editor");
+    view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: "x=1\n" } });
+
+    await user.click(await screen.findByRole("button", { name: "Format document" }));
+    await waitFor(() => {
+      expect(view.state.doc.toString()).toBe("x = 1\n");
+    });
+    expect(formats[0]).toMatchObject({ kind: "agent", code: "x=1\n", component_id: "support-triage" });
+  });
+
   it("publishes past a failed gate only with a reason", async () => {
     const user = userEvent.setup();
     renderPage(AgentEditorPage, EDITOR);
@@ -304,7 +345,8 @@ describe("AgentEditorPage", () => {
   it("promotes after the registry check passes", async () => {
     const user = userEvent.setup();
     renderPage(AgentEditorPage, EDITOR);
-    await user.click(await screen.findByRole("button", { name: "Promote…" }));
+    await user.click(await screen.findByRole("button", { name: "More actions" }));
+    await user.click(await screen.findByRole("menuitem", { name: "Promote…" }));
     const dialog = await screen.findByRole("dialog", { name: "Promote v3" });
     await user.click(within(dialog).getByRole("button", { name: "Check the target" }));
     expect(

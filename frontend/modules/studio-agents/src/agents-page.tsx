@@ -26,6 +26,7 @@ export function AgentEditorPage() {
             fields={schema.fields}
             ctx={ctx}
             ariaLabel="Agent configuration"
+            variant="flush"
           />
         )
       }

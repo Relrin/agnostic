@@ -121,7 +121,7 @@ export function NewRoleDialog({
       }}
     >
       <DialogTrigger asChild>
-        <Button variant="dashed-add" size="30" className="w-full justify-start">
+        <Button variant="outline" size="32">
           <Plus aria-hidden />
           New role
         </Button>
@@ -417,13 +417,17 @@ export function HoldersSheet({ role, instances }: { role: RoleOut; instances: re
   return (
     <Sheet open={open} onOpenChange={setOpen}>
       <SheetTrigger asChild>
-        <Button variant="link" size="30">
+        <Button
+          variant="link"
+          size="30"
+          className="text-[13px] font-normal text-fg underline decoration-[rgb(236_237_239/0.32)] underline-offset-3 hover:text-fg-active"
+        >
           {holdersLabel(role)}
         </Button>
       </SheetTrigger>
       <SheetContent className="w-[min(480px,100%)] overflow-y-auto">
         <div className="flex flex-col gap-1 pr-8">
-          <SheetTitle className="text-[16px] font-semibold">Who holds {role.name}</SheetTitle>
+          <SheetTitle className="text-[16px] font-medium">Who holds {role.name}</SheetTitle>
           <SheetDescription className="text-[12.5px] text-fg-secondary">
             {holders.data
               ? `${holders.data.reach.sentence}.`
@@ -488,7 +492,7 @@ export function VersionsSheet({ role }: { role: RoleOut }) {
       </SheetTrigger>
       <SheetContent className="w-[min(480px,100%)] overflow-y-auto">
         <div className="flex flex-col gap-1 pr-8">
-          <SheetTitle className="text-[16px] font-semibold">{role.name} versions</SheetTitle>
+          <SheetTitle className="text-[16px] font-medium">{role.name} versions</SheetTitle>
           <SheetDescription className="text-[12.5px] text-fg-secondary">
             Every save is a version; the audit log has the same diff under roles.update.
           </SheetDescription>
@@ -513,7 +517,7 @@ export function VersionsSheet({ role }: { role: RoleOut }) {
                   className="flex flex-col gap-1.5 rounded-tile border border-border p-3"
                 >
                   <div className="flex flex-wrap items-center gap-2 text-[13px]">
-                    <span className="font-semibold">Version {version.version}</span>
+                    <span className="font-medium">Version {version.version}</span>
                     {version.version === role.version && <Badge tone="success">current</Badge>}
                     <span className="text-fg-muted">
                       {version.changed_by_name} · {formatRelative(version.changed_at)}

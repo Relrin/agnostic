@@ -1,8 +1,9 @@
-// The workflow builder against MSW: the ticket router on the canvas with its validation sentence and stats, adding
-// a step from a connector and from the palette, the router's CEL checked and tried in the inspector, the executor
-// picker, delete with undo from the keyboard, the code view highlighting the selected step, the Runs tab, a test run
-// in the Playground lighting steps up with their output, sticky notes saved with the canvas layout, and a Langflow
-// export imported back.
+// The workflow builder against MSW: the ticket router in the Steps view (branches, Parallel and Loop containers,
+// inserting on a connector, a frozen step with its output and logs), and on the graph with its validation and stats,
+// adding a step from the palette, the router's CEL checked and tried in the inspector, the executor picker, delete
+// with undo from the keyboard, the code view highlighting the selected step, the Runs tab, a test run in the
+// Playground lighting steps up with their output, sticky notes saved with the canvas layout, the Share panel's
+// snippets, and a Langflow export imported back.
 import {
   sampleOrgHandlers,
   renderPage,
@@ -29,9 +30,34 @@ function WorkflowBuilderPage() {
   );
 }
 
+type Frozen = {
+  step: string;
+  output: string;
+  run_id: string | null;
+  frozen_at: string | null;
+  frozen_by: string | null;
+};
+
 let calls: StudioCalls = { saves: [], publishes: [], promotions: [] };
 let flows: WorkflowCalls = workflowCalls();
-const handlers = () => [...sampleOrgHandlers(), ...workflowHandlers(flows), ...studioHandlers(calls)];
+let frozen: Frozen[] = [];
+let unfrozen: string[] = [];
+const frozenHandlers = () => [
+  http.get("*/api/v1/instances/:instance/studio/components/:id/frozen-steps", () =>
+    HttpResponse.json({ version: 8, steps: frozen }),
+  ),
+  http.delete("*/api/v1/instances/:instance/studio/components/:id/steps/:step/frozen", ({ params }) => {
+    unfrozen.push(String(params.step));
+    frozen = frozen.filter((item) => item.step !== params.step);
+    return HttpResponse.json({ version: 8, steps: frozen });
+  }),
+];
+const handlers = () => [
+  ...frozenHandlers(),
+  ...sampleOrgHandlers(),
+  ...workflowHandlers(flows),
+  ...studioHandlers(calls),
+];
 const server = setupServer(...handlers());
 
 beforeAll(() => {
@@ -68,6 +94,8 @@ beforeAll(() => {
 afterEach(() => {
   calls = { saves: [], publishes: [], promotions: [] };
   flows = workflowCalls();
+  frozen = [];
+  unfrozen = [];
   server.resetHandlers(...handlers());
 });
 afterAll(() => {
@@ -78,6 +106,7 @@ const BUILDER = {
   path: "/i/$instance/studio/workflows/$componentId",
   url: "/i/staging-agentos/studio/workflows/ticket-router",
 };
+const GRAPH = { ...BUILDER, url: `${BUILDER.url}?view=graph` };
 
 async function canvas() {
   const found = await screen.findByRole("application", { name: "Workflow canvas" });
@@ -87,7 +116,7 @@ async function canvas() {
 
 describe("WorkflowBuilderPage", () => {
   it("draws the ticket router with its validation, stats and branches", async () => {
-    renderPage(WorkflowBuilderPage, BUILDER);
+    renderPage(WorkflowBuilderPage, GRAPH);
     const board = await canvas();
     expect(
       within(board).getByRole("button", { name: "Router Route by category" }),
@@ -96,8 +125,8 @@ describe("WorkflowBuilderPage", () => {
     expect(within(board).getByRole("button", { name: /^Loop Draft & review/ })).toBeInTheDocument();
     expect(within(board).getByText("avg 1.1 s")).toBeInTheDocument();
     expect(within(board).getByText("Start · input")).toBeInTheDocument();
-    expect(await screen.findByText(/12 steps · valid/)).toBeInTheDocument();
-    expect(screen.getByText(/^Draft v8/)).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Valid: 12 steps · valid" })).toBeInTheDocument();
+    expect(screen.getByText(/^Draft v8\. Based on v7\./)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Publish v8" })).toBeInTheDocument();
     const palette = screen.getByRole("complementary", { name: "Step palette" });
     expect(within(palette).getByRole("button", { name: "Add a Router" })).toBeInTheDocument();
@@ -124,9 +153,10 @@ describe("WorkflowBuilderPage", () => {
         );
       }),
     );
-    renderPage(WorkflowBuilderPage, BUILDER);
+    renderPage(WorkflowBuilderPage, GRAPH);
     await canvas();
-    await user.click(screen.getByRole("button", { name: "Rename" }));
+    await user.click(screen.getByRole("button", { name: "More actions" }));
+    await user.click(await screen.findByRole("menuitem", { name: "Rename" }));
     const dialog = await screen.findByRole("dialog", { name: /^Rename / });
     const name = within(dialog).getByRole("textbox", { name: "Name" });
     await user.clear(name);
@@ -140,7 +170,7 @@ describe("WorkflowBuilderPage", () => {
 
   it("adds a step from the palette after the selected one, saves it, and undoes it", async () => {
     const user = userEvent.setup();
-    renderPage(WorkflowBuilderPage, BUILDER);
+    renderPage(WorkflowBuilderPage, GRAPH);
     const board = await canvas();
     fireEvent.click(within(board).getByRole("button", { name: /^Step Classify ticket/ }));
     const palette = screen.getByRole("complementary", { name: "Step palette" });
@@ -148,7 +178,7 @@ describe("WorkflowBuilderPage", () => {
     expect(
       await within(board).findByRole("button", { name: "Step Step", description: /^no executor yet/ }),
     ).toBeInTheDocument();
-    expect(await screen.findByText(/13 steps · 1 problem/)).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: /13 steps · 1 problem/ })).toBeInTheDocument();
     await waitFor(
       () => {
         expect(calls.saves.length).toBeGreaterThan(0);
@@ -171,12 +201,12 @@ describe("WorkflowBuilderPage", () => {
 
   it("edits the router's selector with a live check, tries it, and lists its choices", async () => {
     const user = userEvent.setup();
-    renderPage(WorkflowBuilderPage, BUILDER);
+    renderPage(WorkflowBuilderPage, GRAPH);
     const board = await canvas();
     fireEvent.click(within(board).getByRole("button", { name: /^Router Route by category/ }));
     const inspector = screen.getByRole("complementary", { name: "Step properties" });
     expect(within(inspector).getByRole("heading", { name: "Route by category" })).toBeInTheDocument();
-    expect(within(inspector).getByText("step 2 of 12")).toBeInTheDocument();
+    expect(within(inspector).getByText("Step 2 of 12")).toBeInTheDocument();
     expect(
       await within(inspector).findByText("Returns string · every result matches a choice"),
     ).toBeInTheDocument();
@@ -200,7 +230,7 @@ describe("WorkflowBuilderPage", () => {
 
   it("removes a step from the keyboard and brings it back with undo", async () => {
     const user = userEvent.setup();
-    renderPage(WorkflowBuilderPage, BUILDER);
+    renderPage(WorkflowBuilderPage, GRAPH);
     const board = await canvas();
     fireEvent.click(within(board).getByRole("button", { name: /^Step Classify ticket/ }));
     board.focus();
@@ -220,7 +250,7 @@ describe("WorkflowBuilderPage", () => {
 
   it("shows the step's runs and its executor", async () => {
     const user = userEvent.setup();
-    renderPage(WorkflowBuilderPage, BUILDER);
+    renderPage(WorkflowBuilderPage, GRAPH);
     const board = await canvas();
     fireEvent.click(within(board).getByRole("button", { name: /^Step Classify ticket/ }));
     const inspector = screen.getByRole("complementary", { name: "Step properties" });
@@ -231,7 +261,7 @@ describe("WorkflowBuilderPage", () => {
 
   it("shows the code with the selected step highlighted, and keeps the selection in the URL", async () => {
     const user = userEvent.setup();
-    const { router } = renderPage(WorkflowBuilderPage, BUILDER);
+    const { router } = renderPage(WorkflowBuilderPage, GRAPH);
     const board = await canvas();
     fireEvent.click(within(board).getByRole("button", { name: /^Router Route by category/ }));
     await waitFor(() => {
@@ -278,7 +308,7 @@ data: ${JSON.stringify(item)}
           ),
       ),
     );
-    renderPage(WorkflowBuilderPage, BUILDER);
+    renderPage(WorkflowBuilderPage, GRAPH);
     const board = await canvas();
     await user.click(screen.getByRole("button", { name: "Playground" }));
     const playground = screen.getByRole("complementary", { name: "Playground" });
@@ -309,7 +339,7 @@ data: ${JSON.stringify(item)}
 
   it("adds a sticky note and saves it with the canvas layout", async () => {
     const user = userEvent.setup();
-    renderPage(WorkflowBuilderPage, BUILDER);
+    renderPage(WorkflowBuilderPage, GRAPH);
     const board = await canvas();
     await user.click(within(board).getByRole("button", { name: "Add note" }));
     await user.type(await within(board).findByRole("textbox", { name: "Note" }), "Keep route names in sync");
@@ -333,10 +363,12 @@ data: ${JSON.stringify(item)}
       revokeObjectURL: () => undefined,
     });
     vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => undefined);
-    renderPage(WorkflowBuilderPage, BUILDER);
+    renderPage(WorkflowBuilderPage, GRAPH);
     const board = await canvas();
     await user.click(screen.getByRole("button", { name: "Share" }));
-    await user.click(await screen.findByRole("menuitem", { name: "Export as Langflow JSON" }));
+    const share = screen.getByRole("complementary", { name: "Share" });
+    await user.click(within(share).getByRole("button", { name: /^Export workflow as JSON/ }));
+    await user.click(within(share).getByRole("button", { name: "Export as Langflow JSON" }));
     await waitFor(() => {
       expect(blob).toBeDefined();
     });
@@ -359,5 +391,125 @@ data: ${JSON.stringify(item)}
     expect(dialog).toHaveTextContent("exported from Studio");
     await user.click(within(dialog).getByRole("button", { name: "Replace the steps" }));
     expect(await within(board).findByRole("button", { name: /^Step Classify ticket/ })).toBeInTheDocument();
+  });
+  it("reads the workflow top to bottom in the Steps view, with branches and containers", async () => {
+    renderPage(WorkflowBuilderPage, BUILDER);
+    const steps = await screen.findByRole("region", { name: "Workflow steps" });
+    await within(steps).findByRole("button", { name: "Agent step Classify ticket" });
+    expect(within(steps).getByText("Start")).toBeInTheDocument();
+    expect(within(steps).getByText("End")).toBeInTheDocument();
+    expect(within(steps).getByRole("button", { name: "Router Route by category" })).toBeInTheDocument();
+    // The router's choices are its branches; the condition branches on True and False.
+    for (const label of ["Billing", "Investigate", "Draft & review", "True", "False"]) {
+      expect(within(steps).getAllByText(label).length).toBeGreaterThan(0);
+    }
+    const parallel = within(steps).getByRole("region", { name: "Parallel Investigate" });
+    expect(within(parallel).getByRole("button", { name: "Agent step Search KB" })).toBeInTheDocument();
+    expect(
+      within(parallel).getByRole("button", { name: "Function step Check status page" }),
+    ).toBeInTheDocument();
+    const loop = within(steps).getByRole("region", { name: "Loop Draft & review" });
+    expect(within(loop).getByText("Max 3")).toBeInTheDocument();
+    expect(within(loop).getByRole("button", { name: "Agent step Review tone" })).toBeInTheDocument();
+    expect(within(steps).getByRole("button", { name: "Agent team step Escalate" })).toBeInTheDocument();
+    expect(screen.getByRole("radio", { name: "Steps" })).toHaveAttribute("aria-checked", "true");
+  });
+
+  it("inserts a step on a connector and opens it in the inspector", async () => {
+    const user = userEvent.setup();
+    renderPage(WorkflowBuilderPage, BUILDER);
+    const steps = await screen.findByRole("region", { name: "Workflow steps" });
+    await within(steps).findByRole("button", { name: "Agent step Classify ticket" });
+    const [first] = within(steps).getAllByRole("button", { name: "Insert step here" });
+    if (!first) throw new Error("The Steps view has no connector.");
+    await user.click(first);
+    expect(await within(steps).findByRole("button", { name: "Step Step" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    const inspector = screen.getByRole("complementary", { name: "Step properties" });
+    expect(within(inspector).getByRole("heading", { name: "Step" })).toBeInTheDocument();
+    expect(within(inspector).getByRole("tab", { name: "Parameters" })).toBeInTheDocument();
+    await waitFor(
+      () => {
+        const saved = calls.saves.at(-1)?.config as { steps: { name: string }[] } | undefined;
+        expect(saved?.steps.map((step) => step.name)).toEqual([
+          "Step",
+          "Classify ticket",
+          "Route by category",
+          "Needs a human?",
+        ]);
+      },
+      { timeout: 5_000 },
+    );
+    await user.click(within(inspector).getByRole("button", { name: "Close inspector" }));
+    expect(screen.queryByRole("complementary", { name: "Step properties" })).not.toBeInTheDocument();
+  });
+
+  it("shows a frozen step with the output it reuses, its logs, and unfreezes it", async () => {
+    const user = userEvent.setup();
+    frozen = [
+      {
+        step: "Classify ticket",
+        output: "Category: BILLING",
+        run_id: "run_w1",
+        frozen_at: new Date(Date.now() - 2 * 60_000).toISOString(),
+        frozen_by: "Sam Rivera",
+      },
+    ];
+    renderPage(WorkflowBuilderPage, BUILDER);
+    const steps = await screen.findByRole("region", { name: "Workflow steps" });
+    const card = await within(steps).findByRole("button", {
+      name: "Agent step Classify ticket",
+      description: /frozen, reuses its last output/,
+    });
+    expect(within(steps).getByText("Frozen")).toHaveAttribute(
+      "title",
+      "Reuses its last output when a later step runs on its own",
+    );
+    expect(within(steps).getByRole("button", { name: "Run Classify ticket on its own" })).toBeInTheDocument();
+    await user.click(card);
+    const inspector = screen.getByRole("complementary", { name: "Step properties" });
+    await user.click(within(inspector).getByRole("tab", { name: "Output" }));
+    expect(within(inspector).getByText("Category: BILLING")).toBeInTheDocument();
+    expect(within(inspector).getByText("Frozen from the run 2 min ago")).toBeInTheDocument();
+    await user.click(within(inspector).getByRole("tab", { name: "Logs" }));
+    expect(within(inspector).getByText("frozen: reuses this output")).toBeInTheDocument();
+    await user.click(within(inspector).getByRole("tab", { name: "Output" }));
+    await user.click(within(inspector).getByRole("button", { name: "Unfreeze" }));
+    await waitFor(() => {
+      expect(unfrozen).toEqual(["Classify ticket"]);
+    });
+    await waitFor(() => {
+      expect(within(steps).queryByText("Frozen")).not.toBeInTheDocument();
+    });
+
+    await user.click(within(steps).getByRole("button", { name: "Agent step Billing" }));
+    await user.click(within(inspector).getByRole("tab", { name: "Logs" }));
+    expect(
+      within(inspector).getByText("No logs. This step wasn't reached in the current test run."),
+    ).toBeInTheDocument();
+  });
+
+  it("shares the workflow: API snippets, MCP, the agent card and the AG-UI client", async () => {
+    const user = userEvent.setup();
+    renderPage(WorkflowBuilderPage, BUILDER);
+    await screen.findByRole("region", { name: "Workflow steps" });
+    await user.click(screen.getByRole("button", { name: "Share" }));
+    const share = screen.getByRole("complementary", { name: "Share" });
+    expect(within(share).getByLabelText("cURL snippet")).toHaveTextContent(
+      /curl -X POST ".*\/workflows\/ticket-router\/runs"/,
+    );
+    expect(within(share).getByText(/The API runs the published version/)).toHaveTextContent("workflows:run");
+    await user.click(within(share).getByRole("tab", { name: "Python" }));
+    expect(within(share).getByLabelText("Python snippet")).toHaveTextContent("requests.post(");
+    await user.click(within(share).getByRole("button", { name: /^A2A agent card/ }));
+    expect(within(share).getByLabelText("Agent card URL")).toHaveTextContent(
+      "/a2a/workflows/ticket-router/.well-known/agent-card.json",
+    );
+    await user.click(within(share).getByRole("button", { name: /^Serve over MCP/ }));
+    expect(within(share).getByLabelText("MCP client config")).toHaveTextContent('"mcpServers"');
+    await user.click(within(share).getByRole("button", { name: "Close share" }));
+    expect(screen.queryByRole("complementary", { name: "Share" })).not.toBeInTheDocument();
   });
 });

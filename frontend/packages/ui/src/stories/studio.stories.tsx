@@ -1,5 +1,6 @@
 // Studio building blocks with sample data from the support-triage agent: sortable instructions and members, form
-// sections, line links, a model picker, checkboxes and the eval gates of a draft version.
+// sections (boxed, and edge to edge as the editor's form pane shows them), changed fields, line links, a model
+// picker, checkboxes and the eval gates of a draft version.
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { X } from "lucide-react";
 import { useState } from "react";
@@ -113,6 +114,47 @@ export const FormSections: Story = {
   },
 };
 
+/** The editor's form pane: sections run edge to edge, a changed field is outlined and new items are marked. */
+export const FlushFormWithChanges: Story = {
+  render: () => (
+    <div className="border border-border-subtle bg-canvas">
+      <Accordion className="rounded-none border-0 border-b border-border-subtle bg-transparent">
+        <AccordionSection title="Identity" summary="support-triage" className="[&>h3]:h-11 [&>h3]:px-4">
+          <p className="text-[13px] text-fg-secondary">Name, description and role.</p>
+        </AccordionSection>
+        <AccordionSection
+          title="Model"
+          defaultOpen
+          className="[&>h3]:h-11 [&>h3]:px-4"
+          contentClassName="flex flex-col gap-3 px-4 pb-4"
+        >
+          <div className="flex flex-col gap-2" title="Changed from 0.7 in v3">
+            <label htmlFor="story-temperature" className="text-[12px] text-fg-secondary">
+              Temperature
+            </label>
+            <Input id="story-temperature" defaultValue="0.2" mono className="h-8 w-28 border-warning" />
+            <p className="sr-only">Changed from 0.7 in v3</p>
+          </div>
+        </AccordionSection>
+        <AccordionSection
+          title="Instructions"
+          defaultOpen
+          className="[&>h3]:h-11 [&>h3]:px-4"
+          contentClassName="flex flex-col gap-2 px-4 pb-4"
+        >
+          <div className="flex items-center gap-2 rounded-control border border-border-input bg-inset px-3 py-2 text-[13px]">
+            Classify by product area and urgency.
+          </div>
+          <div className="flex items-center gap-2 rounded-control border border-accent/40 bg-inset px-3 py-2 text-[13px]">
+            <span className="flex-1">Never promise refunds; use refund_customer.</span>
+            <span className="text-[12px] text-success">New</span>
+          </div>
+        </AccordionSection>
+      </Accordion>
+    </div>
+  ),
+};
+
 export const LineLinks: Story = {
   render: () => (
     <div className="flex items-center gap-2">
@@ -128,7 +170,7 @@ export const ModelCombobox: Story = {
     const [model, setModel] = useState<string | undefined>("openai:gpt-5");
     return (
       <div className="flex flex-col gap-1.5">
-        <label htmlFor="story-model" className="text-[13px] font-medium text-fg-secondary">
+        <label htmlFor="story-model" className="text-[12px] text-fg-secondary">
           Model
         </label>
         <Combobox

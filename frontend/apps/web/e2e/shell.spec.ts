@@ -29,14 +29,23 @@ test("opens the last instance and renders the shell", async ({ page }) => {
     await expect(nav.getByRole("link", { name: label })).toBeVisible();
   }
   await expect(page.getByRole("button", { name: "Switch AgentOS instance" })).toContainText("prod-agentos");
-  await expect(page.getByRole("status").filter({ hasText: "Healthy" })).toContainText("38 ms · agno 3.1.12");
+  // On Home the health indicator is compact: latency and version are in its title.
+  await expect(page.getByRole("status").filter({ hasText: "Healthy" })).toHaveAttribute(
+    "title",
+    /38 ms · agno 3\.1\.12/,
+  );
   await expect(page.getByText("Localhost Company")).toBeVisible();
 });
 
 test("the audit log reads from the API", async ({ page }) => {
   await stubApi(page);
   await page.goto("/access/audit");
-  await expect(page.getByText("Daniel Okafor signed in (password)")).toBeVisible();
+  // The newest event is selected, so its summary shows in the table and in the details aside.
+  await expect(
+    page
+      .getByRole("complementary", { name: "Event details" })
+      .getByText("Daniel Okafor signed in (password)"),
+  ).toBeVisible();
   await expect(page.getByRole("link", { name: "Audit log" })).toHaveAttribute("aria-current", "page");
 });
 

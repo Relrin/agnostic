@@ -10,9 +10,21 @@ test("roles: the Operator edit shows its scope diff and saves with the version",
   const roles = await stubRoles(page);
   await page.goto("/access/roles?role=rol_operator");
 
-  await expect(page.getByRole("heading", { name: "Roles & permissions", level: 1 })).toBeVisible();
+  // The selected role's name is the page heading, edited in place.
+  await expect(
+    page.getByRole("heading", { level: 1 }).getByRole("textbox", { name: "Role name" }),
+  ).toHaveValue("Operator");
   const nav = page.getByRole("navigation", { name: "Roles" });
-  await expect(nav.getByRole("link", { name: "Operator, 9 people" })).toHaveAttribute("aria-current", "page");
+  await expect(nav.getByRole("link", { name: "Operator", exact: true })).toHaveAttribute(
+    "aria-current",
+    "page",
+  );
+  await expect(page.getByRole("button", { name: "New role" })).toBeVisible();
+  await expect(
+    page.getByRole("group", { name: "Instances Operator can be bound on" }).getByRole("checkbox", {
+      name: "prod-agentos",
+    }),
+  ).toBeChecked();
   const matrix = page.getByRole("table", { name: "Operator permissions" });
   const knowledgeWrite = matrix.getByRole("checkbox", { name: "Operator: knowledge write" });
   const approvalsDelete = matrix.getByRole("checkbox", { name: "Operator: approvals delete" });

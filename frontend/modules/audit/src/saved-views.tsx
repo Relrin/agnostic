@@ -56,15 +56,15 @@ function Pill({
       aria-pressed={active}
       onClick={onClick}
       className={cn(
-        "inline-flex h-8 cursor-pointer items-center gap-2 rounded-full border px-3 text-[12.5px] transition-colors",
+        "inline-flex h-8 cursor-pointer items-center gap-2 rounded-control border px-3 text-[13px] transition-colors",
         active
-          ? "border-accent bg-accent/8 text-fg"
-          : "border-border-strong text-fg-secondary hover:bg-surface-hover hover:text-fg",
+          ? "border-border-strong bg-surface-hover text-fg"
+          : "border-border-subtle text-fg-secondary hover:bg-surface-hover hover:text-fg",
       )}
     >
       <span>{name}</span>{" "}
       {count !== undefined && (
-        <span className={cn("font-mono text-[11.5px]", active ? "text-accent" : "text-fg-muted")}>
+        <span className={cn("text-[12px] tabular-nums", active ? "text-fg-secondary" : "text-fg-muted")}>
           {count}
         </span>
       )}

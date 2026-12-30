@@ -44,27 +44,50 @@ const byAction = (action: string) => {
 };
 
 describe("AuditPage", () => {
-  it("lists events with machine actors, where, decisions and retention", async () => {
+  it("lists events with machine actors, instances, decisions and retention", async () => {
+    const user = userEvent.setup();
     renderPage(AuditPage, { path: PATH });
     const table = await screen.findByRole("table", { name: "Audit events" });
-    for (const header of ["UTC", "Actor", "Action", "Resource", "Where", "Decision"])
+    for (const header of ["Actor", "Action", "Resource", "Instance", "Decision"])
       expect(within(table).getByRole("columnheader", { name: header })).toBeInTheDocument();
+    const time = within(table).getByRole("columnheader", { name: /^Time/ });
+    await user.click(within(time).getByRole("button", { name: "About times" }));
+    expect(await screen.findByText("Times are in UTC.")).toBeInTheDocument();
     expect(within(table).getByText("17:04:12")).toBeInTheDocument();
     expect(within(table).getAllByText("sa:zendesk-bridge")[0]).toHaveClass("font-mono");
     expect(within(table).getByText("missing components:write")).toBeInTheDocument();
     expect(within(table).getAllByText("staging-agentos").length).toBeGreaterThan(0);
-    expect(within(table).getAllByText("DENIED")).toHaveLength(3);
+    // Denials are red chips; allowed events are plain muted text.
+    const denied = within(table).getAllByText("Denied");
+    expect(denied).toHaveLength(3);
+    for (const chip of denied) expect(chip).toHaveAttribute("data-slot", "badge");
+    const allowed = within(table).getAllByText("Allowed");
+    expect(allowed.length).toBeGreaterThan(0);
+    for (const text of allowed) expect(text).toHaveAttribute("data-slot", "status-text");
     expect(await screen.findByText("Kept 400 days · append-only")).toBeInTheDocument();
     expect(screen.getByText("10 events · All events")).toBeInTheDocument();
   });
 
-  it("shows the SIEM streaming pill linking to its settings", async () => {
+  it("shows the SIEM streaming status and the page actions", async () => {
     renderPage(AuditPage, { path: PATH });
-    const pill = await screen.findByRole("link", {
-      name: /^Streaming to SIEM · HTTPS webhook · last event \d s ago$/,
-    });
-    expect(pill).toHaveAttribute("href", "/org/settings/siem");
+    const status = (await screen.findByText("Streaming to SIEM")).closest('[role="status"]');
+    expect(status).toHaveAttribute(
+      "title",
+      expect.stringMatching(/^HTTPS webhook, last event sent \d s ago$/),
+    );
     expect(screen.getByRole("link", { name: "SIEM settings" })).toHaveAttribute("href", "/org/settings/siem");
+    expect(await screen.findByRole("button", { name: "Export view" })).toBeInTheDocument();
+  });
+
+  it("opens the newest event by default", async () => {
+    renderPage(AuditPage, { path: PATH });
+    const table = await screen.findByRole("table", { name: "Audit events" });
+    const rows = within(table).getAllByRole("row");
+    expect(rows[1]).toHaveAttribute("aria-selected", "true");
+    const first = sampleAuditEvents[0];
+    if (!first) throw new Error("No sample events");
+    const aside = screen.getByRole("complementary", { name: "Event details" });
+    expect(await within(aside).findByRole("heading", { name: first.action })).toBeInTheDocument();
   });
 
   it("hides the SIEM pill when nothing streams", async () => {
@@ -158,6 +181,7 @@ describe("AuditPage", () => {
       "/access/roles?role=rol_operator",
     );
     expect(within(aside).queryByText("Why it was denied")).not.toBeInTheDocument();
+    expect(within(aside).queryByText("Denied")).not.toBeInTheDocument();
   });
 
   it("draws before/after diffs as changed arguments", async () => {
@@ -182,6 +206,7 @@ describe("AuditPage", () => {
     renderPage(AuditPage, { path: PATH, url: `${PATH}?event=${event.id}` });
     const aside = await screen.findByRole("complementary", { name: "Event details" });
     const why = await within(aside).findByRole("region", { name: "Why it was denied" });
+    expect(within(aside).getByText("Denied")).toHaveAttribute("data-slot", "badge");
     expect(within(why).getByText(AUDIT_MAYA_DENIAL)).toBeInTheDocument();
     expect(within(aside).getByText("403 Forbidden")).toBeInTheDocument();
 
@@ -302,7 +327,7 @@ describe("AuditPage", () => {
       expect(recorder.exports).toEqual([{ format: "csv", filters: { decision: "denied" } }]);
     });
     const status = await within(dialog).findByRole("status", { name: "Background export" });
-    expect(within(status).getByText("RUNNING")).toBeInTheDocument();
+    expect(within(status).getByText("Running")).toBeInTheDocument();
     const link = await within(status).findByRole("link", { name: "Download CSV" }, { timeout: 4000 });
     expect(link).toHaveAttribute("href", "http://agnostic.test/api/v1/audit/exports/exp_1/download");
     expect(within(status).getByText("48,210 events · 3.2 MB")).toBeInTheDocument();

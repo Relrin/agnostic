@@ -144,7 +144,8 @@ test("queue: open the failed job and resume it from a checkpoint", async ({ page
   await page.goto("/i/prod-agentos/queue");
 
   await expect(page.getByRole("heading", { name: "Queue", level: 1 })).toBeVisible();
-  await expect(page.getByText("Durable · PostgresDb · agno_jobs")).toBeVisible();
+  await expect(page.getByText("Durable", { exact: true })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Queue settings" })).toBeVisible();
   await expect(page.getByRole("img", { name: "4 of 4 slots busy" })).toBeVisible();
 
   await page.getByRole("tab", { name: /Failed/ }).click();
@@ -155,7 +156,7 @@ test("queue: open the failed job and resume it from a checkpoint", async ({ page
   await expect(aside.getByText("Attempt 2 ended in ERROR · job marked failed")).toBeVisible();
   await expect(aside.getByRole("radio", { name: /#2 After zendesk_search/ })).toBeChecked();
   await aside.getByText("#1 After kb_lookup").click();
-  await aside.getByRole("button", { name: "Resume from #1" }).click();
+  await aside.getByRole("button", { name: "Resume from checkpoint 1" }).click();
 
   await expect.poll(() => queue.resumed).toEqual([{ message_index: 3 }]);
   await expect(page.getByRole("complementary", { name: "Job run_5c81e0" })).toBeVisible();

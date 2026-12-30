@@ -1,6 +1,6 @@
 {
   "name": "@agnostic/module-learnings",
-  "version": "0.4.1",
+  "version": "0.4.2",
   "private": true,
   "type": "module",
   "description": "Learnings: learning store records by type, editing, per-user data deletion",
@@ -10,6 +10,7 @@
   "dependencies": {
     "@agnostic/api": "workspace:*",
     "@agnostic/core": "workspace:*",
+    "@agnostic/editor": "workspace:*",
     "@agnostic/ui": "workspace:*",
     "@tanstack/react-query": "5.105.0",
     "@tanstack/react-router": "1.170.46",

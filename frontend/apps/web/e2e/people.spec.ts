@@ -1,7 +1,7 @@
 // People & groups against a stubbed control plane: Maya Chen gets Operator on prod through Support AI and a granular
-// billing-agent grant through Billing ops. Daniel opens Maya, sees her access by instance and checks whether she can
-// run billing-agent on prod; then he opens the Support AI group, synced by SCIM, with its role bindings, the approval
-// route that names it and its owner.
+// billing-agent grant through Billing ops. Daniel opens Maya in the docked aside, sees her access by instance and
+// checks whether she can run billing-agent on prod; then he opens the Support AI group, synced by SCIM from Okta,
+// with its role bindings, the approval route that names it and its owner.
 import { expect, test, type Page, type Route } from "@playwright/test";
 
 import { T, instances, stubApi } from "./stubs";
@@ -201,15 +201,17 @@ test("people: open Maya's access, check a permission, then the Support AI group"
   await page.goto("/access/people");
 
   await expect(page.getByRole("heading", { name: "People & groups", level: 1 })).toBeVisible();
-  await expect(page.getByText("Okta SCIM · synced 4 min ago")).toBeVisible();
+  await expect(page.getByText("Synced from Okta")).toBeVisible();
   const table = page.getByRole("table", { name: "Members" });
   const maya = table.getByRole("row").filter({ hasText: "Maya Chen" });
-  await expect(maya.getByText("via Support AI")).toHaveCount(2);
+  await expect(maya.getByText("Operator")).toHaveCount(1);
   await expect(maya.getByText("agents:billing-agent:run")).toBeVisible();
+  // The first member stays open beside the list until someone else is picked.
+  await expect(page.getByRole("complementary", { name: "Daniel Okafor access details" })).toBeVisible();
 
   await table.getByRole("button", { name: "Maya Chen" }).click();
   await expect(page).toHaveURL(/member=usr_maya/);
-  const aside = page.getByRole("dialog", { name: "Maya Chen" });
+  const aside = page.getByRole("complementary", { name: "Maya Chen access details" });
   await expect(aside.getByRole("listitem", { name: "Access on prod-agentos" })).toContainText("Operator");
   await expect(aside.getByText(/User isolation is on for prod-agentos/)).toBeVisible();
 
@@ -227,9 +229,9 @@ test("people: open Maya's access, check a permission, then the Support AI group"
   await aside.getByRole("button", { name: "Support AI" }).first().click();
   await expect(page).toHaveURL(/tab=groups/);
   await expect(page).toHaveURL(/group=grp_support/);
-  const groupAside = page.getByRole("dialog", { name: "Support AI" });
-  await expect(groupAside.getByText(/synced from support-ai/)).toBeVisible();
+  const groupAside = page.getByRole("complementary", { name: "Support AI group details" });
+  await expect(groupAside.getByText(/Synced from Okta group/)).toContainText("support-ai");
   await expect(groupAside.getByRole("list", { name: "Role bindings" })).toContainText("Operator");
   await expect(groupAside.getByRole("list", { name: "Approval routes" })).toContainText("refund_customer");
-  await expect(groupAside.getByRole("list", { name: "Group members" })).toContainText("owner");
+  await expect(groupAside.getByRole("list", { name: "Group members" })).toContainText("Owner");
 });

@@ -18,7 +18,14 @@ export { BRAND_GLYPHS, type BrandId } from "./brand/glyphs.gen";
 export * as tokens from "./lib/tokens";
 export { DENSITIES, DensityContext, useDensityContext, type Density } from "./lib/density";
 
-export { Badge, StatusPill, badgeVariants, type BadgeProps, type StatusPillProps } from "./primitives/badge";
+export {
+  Badge,
+  StatusPill,
+  badgeVariants,
+  statusLabel,
+  type BadgeProps,
+  type StatusPillProps,
+} from "./primitives/badge";
 export { Button, buttonVariants, type ButtonProps } from "./primitives/button";
 export { Checkbox, type CheckboxProps } from "./primitives/checkbox";
 export { Combobox, type ComboboxOption, type ComboboxProps } from "./primitives/combobox";
@@ -53,7 +60,7 @@ export {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "./primitives/dropdown-menu";
-export { Field, RadioCards, Switch, Textarea, type RadioCardOption } from "./primitives/form";
+export { Field, NativeSelect, RadioCards, Switch, Textarea, type RadioCardOption } from "./primitives/form";
 export { Input, type InputProps } from "./primitives/input";
 export {
   SegmentedControl,
@@ -101,6 +108,11 @@ export {
 export { Popover, PopoverClose, PopoverContent, PopoverTrigger } from "./primitives/popover";
 export { Tabs, TabsContent, TabsList, TabsTrigger } from "./primitives/tabs";
 export { Tooltip, TooltipContent, TooltipProvider } from "./primitives/tooltip";
+export { InfoTip } from "./primitives/info-tip";
+export { PageActions, PageActionsOutlet, PageActionsProvider } from "./patterns/page-actions";
+export { DetailAside } from "./patterns/detail-aside";
+export { KindLabel, entityKindLabel, toEntityKind, type EntityKindName } from "./patterns/entity-kind";
+export { MenuFilter, TextFilter, type FilterOption } from "./patterns/filters";
 
 export { AppShell } from "./patterns/app-shell";
 export {
@@ -118,6 +130,7 @@ export {
   InstanceSwitcher,
   PageHeader,
   PageIntro,
+  ShowAllLink,
   type Environment,
   type Health,
 } from "./patterns/page-header";
@@ -190,8 +203,11 @@ export {
   EXECUTOR_ICONS,
   FLOW_NODE_WIDTH,
   FLOW_ROW_HEIGHTS,
+  FROZEN_HINT,
   FlowIoNode,
   FlowNodeFrame,
+  FlowPill,
+  FrozenBadge,
   GROUP_FOOTER,
   GROUP_HEADER,
   GroupFrame,
@@ -203,11 +219,13 @@ export {
   PaletteItem,
   PortLegend,
   StatusBadge,
+  StepCard,
   StickyNote,
   WorkflowGlyph,
   flowNodeHeight,
   flowRowHeight,
   portDotStyle,
+  stepKindLabel,
   tint,
   type BranchTone,
   type ExecutorKind,
@@ -237,3 +255,4 @@ export {
   type SpanRowView,
 } from "./domain/trace";
 export { ROW_HEIGHTS, niceTicks, tickLabel, visibleRange } from "./lib/virtual";
+export { approvalNoun, approveLabel, rejectLabel } from "./lib/tool-verbs";

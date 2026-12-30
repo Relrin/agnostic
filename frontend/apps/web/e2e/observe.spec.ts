@@ -220,7 +220,7 @@ test("evals: v4 draft regresses two of five cases against v3, and the gate would
   await stubEvals(page);
   await page.goto("/i/prod-agentos/evals");
 
-  await page.getByRole("button", { name: "Run evaluation" }).click();
+  await page.getByRole("button", { name: "New evaluation" }).click();
   const panel = page.getByRole("region", { name: "New evaluation" });
   await panel.getByLabel("Version").click();
   await page.getByRole("option", { name: "v4 draft" }).click();
@@ -235,7 +235,7 @@ test("evals: v4 draft regresses two of five cases against v3, and the gate would
   await expect(cases.getByText("10 → 4")).toBeVisible();
   await expect(page.getByText(/regresses cases 2 and 3/)).toBeVisible();
 
-  const gate = page.getByRole("switch", { name: "Gate publish on this eval" });
+  const gate = page.getByRole("switch", { name: "Require this eval to pass before publishing" });
   await expect(gate).toHaveAttribute("aria-checked", "false");
   await gate.click();
   await expect(page.getByText("v4 draft (7.20) would be blocked from publishing.")).toBeVisible();
@@ -365,7 +365,7 @@ test("traces: a failed run compared with the last successful one", async ({ page
   await page.getByRole("button", { name: "Compare with last successful run" }).click();
   await expect(page.getByText(/so the workflow never reached `Write brief`/)).toBeVisible();
   await expect(
-    page.getByRole("table", { name: /compared with the last successful run/ }).getByText("not run"),
+    page.getByRole("table", { name: /compared with the last successful run/ }).getByText("Not run"),
   ).toBeVisible();
   await expect(page).toHaveURL(/compare=true/);
 });

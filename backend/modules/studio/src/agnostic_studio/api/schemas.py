@@ -17,6 +17,7 @@ from agnostic_studio.application.components import CodeDefinition, ComponentDeta
 from agnostic_studio.application.drafts import Diff, revision
 from agnostic_studio.application.publishing import PublishCheck, PublishResult
 from agnostic_studio.application.source import DocumentView, SourceView, TransformView
+from agnostic_studio.application.steps import FrozenStep
 from agnostic_studio.application.validation import ValidationReport
 from agnostic_studio.application.workflows import CelEvaluation, StepRun, WorkflowValidation
 from agnostic_studio.domain.diff import FieldChange
@@ -769,6 +770,22 @@ class ParseIn(BaseModel):
     component_id: str | None = Field(default=None, description="Pick this component when the file defines several.")
 
 
+class FormatIn(BaseModel):
+    kind: KindIn
+    code: str = Field(max_length=256_000)
+    component_id: str | None = None
+
+
+class FormatOut(BaseModel):
+    code: str = Field(description="The formatted code; the input unchanged when ruff couldn't run.")
+    error: str | None
+    ruff: RuffOut
+
+    @classmethod
+    def of(cls, result: RuffResult) -> FormatOut:
+        return cls(code=result.code, error=result.error, ruff=RuffOut.of(result))
+
+
 class CodeDiagnosticOut(BaseModel):
     severity: Literal["error", "warning", "info"]
     code: str
@@ -1047,3 +1064,49 @@ class CanvasLayoutOut(BaseModel):
         if layout is None:
             return cls(version=version, layout={}, updated_at=None)
         return cls(version=layout.version, layout=layout.layout, updated_at=layout.updated_at)
+
+
+# ---------------------------------------------------------------- one step at a time
+
+
+class StepTestRunIn(BaseModel):
+    version: int = Field(ge=1, description="The draft whose step runs.")
+    message: str | None = Field(
+        default=None,
+        max_length=20_000,
+        description="The step's input; without one, the output of the nearest earlier frozen step.",
+    )
+    session_id: str | None = None
+
+
+class FreezeStepIn(BaseModel):
+    version: int = Field(ge=1)
+    output: str = Field(max_length=100_000, description="What the step returns instead of running.")
+    run_id: str | None = Field(default=None, description="The test run the output came from.")
+
+
+class FrozenStepOut(BaseModel):
+    step: str
+    output: str
+    run_id: str | None
+    frozen_at: datetime | None
+    frozen_by: str | None
+
+    @classmethod
+    def of(cls, item: FrozenStep) -> FrozenStepOut:
+        return cls(
+            step=item.step,
+            output=item.output,
+            run_id=item.run_id,
+            frozen_at=item.frozen_at,
+            frozen_by=item.frozen_by,
+        )
+
+
+class FrozenStepsOut(BaseModel):
+    version: int
+    steps: list[FrozenStepOut]
+
+    @classmethod
+    def of(cls, version: int, items: list[FrozenStep]) -> FrozenStepsOut:
+        return cls(version=version, steps=[FrozenStepOut.of(item) for item in items])

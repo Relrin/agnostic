@@ -223,9 +223,14 @@ test("shows the failing schedule, every schedule's timing and the next runs with
   await page.goto("/i/prod-agentos/scheduler");
 
   await expect(page.getByRole("heading", { name: "Scheduler", level: 1 })).toBeVisible();
-  await expect(page.getByText("Scheduler running · polls every 15 s")).toBeVisible();
+  await expect(page.getByText("Scheduler running", { exact: true })).toHaveAttribute(
+    "title",
+    "Checks for due schedules every 15 s",
+  );
   const banner = page.getByRole("alert").filter({ hasText: "daily-brief failed twice" });
-  await expect(banner).toContainText("Timed out in web_search after 30 s. The schedule is still enabled.");
+  await expect(banner).toContainText(
+    "Timed out in web_search after 30 s. The schedule stays enabled until someone disables it.",
+  );
   await expect(banner.getByRole("link", { name: "Open trace" })).toHaveAttribute(
     "href",
     "/i/prod-agentos/traces?run_id=run_db5",
@@ -233,12 +238,20 @@ test("shows the failing schedule, every schedule's timing and the next runs with
 
   const table = page.getByRole("table", { name: "Schedules" });
   await expect(table.getByRole("row")).toHaveCount(6);
-  await expect(table.getByText("ERROR ×2")).toBeVisible();
+  await expect(table.getByText("Error ×2")).toBeVisible();
   await expect(table.getByText("*/30 8-18 * * 1-5 · America/New_York")).toBeVisible();
   await expect(table.getByRole("switch", { name: "Enable churn-digest" })).toHaveAttribute(
     "aria-checked",
     "false",
   );
+
+  // The first schedule is open before any click.
+  await expect(table.getByRole("row").nth(1)).toHaveAttribute("aria-selected", "true");
+  await expect(
+    page
+      .getByRole("complementary", { name: "Schedule details" })
+      .getByRole("heading", { name: "daily-brief" }),
+  ).toBeVisible();
 
   await table.getByRole("button", { name: "stale-ticket-sweep" }).click();
   await expect(page).toHaveURL(/schedule=sch_stale_tickets/);

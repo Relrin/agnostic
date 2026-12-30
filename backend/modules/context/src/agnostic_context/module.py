@@ -15,7 +15,7 @@ from agnostic_kernel.modules import AuditActionDecl, BaseModule, RouterSpec
 
 class ContextModule(BaseModule):
     name = "context"
-    version = "0.4.1"
+    version = "0.4.2"
     depends_on = ("access", "audit", "instances", "gateway")
 
     def settings_model(self) -> type[BaseSettings] | None:
@@ -38,6 +38,13 @@ class ContextModule(BaseModule):
             ),
             AuditActionDecl(
                 "context.learnings.user_deleted", "{actor} deleted {count} learnings ({types}) of {user} on {where}"
+            ),
+            AuditActionDecl(
+                "context.files.uploaded",
+                "{actor} uploaded {count} files to {namespace} on {where}: {files} ({bytes} bytes)",
+            ),
+            AuditActionDecl(
+                "context.files.folder_created", "{actor} created the folder {path} in {namespace} on {where}"
             ),
             AuditActionDecl(
                 "context.data_subject.requested",

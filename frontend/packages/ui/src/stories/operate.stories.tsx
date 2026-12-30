@@ -1,6 +1,7 @@
 // Operate widgets with a sample run: support-triage paused on refund_customer, the Home
 // tiles and attention cards, a workflow paused on a HumanReview step.
 import type { Meta, StoryObj } from "@storybook/react-vite";
+import { Copy, GitFork, RotateCcw } from "lucide-react";
 import { expect, within } from "storybook/test";
 
 import { Composer, ContextMeter, SessionList } from "../domain/chat";
@@ -61,19 +62,23 @@ export const PausedRun: Story = {
         <ApprovalCard
           toolName="refund_customer"
           args={{ order_id: "4471", amount: 49.0 }}
-          requested="requested 2 min ago"
+          requested="Requested 2 min ago"
           canDecide
           onApprove={noop}
           onReject={noop}
-          footer="Shown because you hold approvals:write on prod-agentos"
+          info="You can approve because you hold approvals:write on prod-agentos."
         />
       </RunBlock>
       <RunToolbar meta="run_9f2c41 · 2,106 tokens">
-        <Button variant="ghost" size="28">
-          Copy response
+        <Button variant="icon" size="32" aria-label="Copy response" title="Copy response">
+          <Copy aria-hidden />
         </Button>
-        <Button variant="ghost" size="28">
-          Retry run
+        <Button variant="icon" size="32" aria-label="Retry run" title="Retry run">
+          <RotateCcw aria-hidden />
+        </Button>
+        <Button variant="ghost" size="32" className="px-2">
+          <GitFork aria-hidden />
+          Fork session
         </Button>
       </RunToolbar>
     </>
@@ -132,9 +137,9 @@ export const ChatParts: Story = {
                 id: "ses_1",
                 name: "Refund for order 4471",
                 status: "PAUSED",
-                meta: "dana@northwind.dev · 2 min ago",
+                meta: "2 min ago",
               },
-              { id: "ses_2", name: "Where is my order?", meta: "cust_8812 · 1 hour ago" },
+              { id: "ses_2", name: "Where is my order?", meta: "1 hour ago" },
             ],
           },
         ]}
@@ -152,7 +157,7 @@ export const ChatParts: Story = {
         meta="run_9f2c41 · Today 10:42 · 1.2 s so far · 2,106 tokens"
         note="Paused on refund_customer for approval. Continues when Billing ops resolves it."
       />
-      <JsonView label="session_state" value={{ order_id: "4471", refund_requested: true }} />
+      <JsonView label="Session state" value={{ order_id: "4471", refund_requested: true }} />
     </>
   ),
 };
@@ -164,7 +169,7 @@ export const HomeWidgets: Story = {
         <AttentionCard
           severity="warning"
           title="3 approvals waiting"
-          detail="refund_customer on billing-agent · oldest 2h 14m"
+          detail="refund_customer on billing-agent, oldest waiting 2h 14m"
           action={<Button size="28">Review</Button>}
         />
         <AttentionCard

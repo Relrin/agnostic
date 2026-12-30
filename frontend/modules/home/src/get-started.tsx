@@ -85,7 +85,7 @@ export function GetStarted({ instance }: { instance: string }) {
     {
       id: "chat",
       title: "Chat with your first agent",
-      detail: "Pick an agent, team or workflow and send it a message; the run shows step by step.",
+      detail: "Pick an agent, agent team or workflow and send it a message; the run shows step by step.",
       done: (sessions.data?.data.length ?? 0) > 0,
       actions: (
         <>

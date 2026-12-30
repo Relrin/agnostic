@@ -13,7 +13,7 @@ from agnostic_queue.providers import QueueProvider
 
 class QueueModule(BaseModule):
     name = "queue"
-    version = "0.4.1"
+    version = "0.4.2"
     depends_on = ("access", "audit", "instances", "gateway")
 
     def provide(self) -> Iterable[Provider]:

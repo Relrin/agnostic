@@ -1,6 +1,6 @@
 // Where a component is synced with a repository, in its editor: the source bar above the code (repo · branch, what
-// came in, what Studio hasn't committed, Pull and Commit & PR…), the incoming-commit chip in the header, and the
-// dialogs behind them. Nothing moves until someone pulls or commits.
+// came in, what Studio hasn't committed, Pull and Commit and open PR…), the incoming-commit link in the top bar, and
+// the dialogs behind them. Nothing moves until someone pulls or commits.
 import {
   describeError,
   sourcesCommitChanges,
@@ -82,7 +82,7 @@ export function useRefreshSources() {
   };
 }
 
-/** "↓ 1 incoming commit on GitHub" in the editor header, linking to the source's changes. */
+/** "1 incoming commit" in the editor's top bar (the provider in its title), linking to the source's changes. */
 export function IncomingChip({ instance, componentId }: { instance: string; componentId: string }) {
   const source = useComponentSource(instance, componentId).data;
   const count = source?.bound ? (source.incoming ?? []).length : 0;
@@ -90,15 +90,17 @@ export function IncomingChip({ instance, componentId }: { instance: string; comp
   return (
     <Link
       to={sourcesHref(instance, source.source_id)}
-      className="inline-flex h-7 items-center gap-1.5 rounded-full border border-info/35 px-3 font-mono text-[11.5px] text-info hover:text-info-hover"
+      title={`On ${source.provider_label ?? "the repository"}`}
+      className="hover:text-white inline-flex items-center gap-1.5 text-[13px] whitespace-nowrap text-fg underline decoration-[rgb(236_237_239/0.32)] underline-offset-3"
     >
-      <ArrowDown aria-hidden className="size-3.5" />
-      {`${String(count)} incoming commit${count === 1 ? "" : "s"} on ${source.provider_label ?? "the repository"}`}
+      <ArrowDown aria-hidden className="size-3.5 text-fg-muted" />
+      {`${String(count)} incoming commit${count === 1 ? "" : "s"}`}
+      <span className="sr-only">{` on ${source.provider_label ?? "the repository"}`}</span>
     </Link>
   );
 }
 
-/** The row above the code: repository, branch, file, what's incoming and uncommitted, Pull and Commit & PR…. */
+/** The row above the code: repository, branch, file, what's incoming and uncommitted, Pull and Commit and open PR…. */
 export function SourceBar({
   instance,
   componentId,
@@ -145,52 +147,62 @@ export function SourceBar({
   return (
     <div
       aria-label={`Source: ${source.provider_label ?? ""} repository ${source.repo ?? ""}`}
-      className="flex flex-wrap items-center gap-2 border-b border-border-subtle bg-canvas px-3 py-1.5 text-[12px]"
+      className="flex flex-wrap items-center gap-2 border-b border-border-subtle px-3 py-2 text-[12px]"
       role="group"
     >
       <Link
         to={sourcesHref(instance, source.source_id)}
-        className="inline-flex items-center gap-1.5 text-fg-secondary hover:text-fg"
+        className="inline-flex h-7 items-center gap-2 rounded-button border border-border-subtle bg-surface px-2 text-[13px] text-fg hover:border-border-strong"
         aria-label={`Source: ${source.provider_label ?? ""} repository ${source.repo ?? ""}. Change source`}
       >
-        <BookMarked aria-hidden className="size-3.5" />
+        <BookMarked aria-hidden className="size-3.5 text-fg-muted" />
         {source.provider_label}
-        <span className="font-mono text-fg">{source.repo}</span>
+        <span className="font-mono text-[12px] text-fg-secondary">{source.repo}</span>
       </Link>
       <span
-        className="inline-flex h-6 items-center gap-1 rounded-control border border-border px-1.5 font-mono text-[11.5px] text-fg-secondary"
+        className="inline-flex h-7 items-center gap-1.5 rounded-button border border-border-subtle px-2 font-mono text-[12px] text-fg"
         aria-label={`Branch ${source.branch ?? ""}`}
+        title={source.path ?? undefined}
       >
-        <GitBranch aria-hidden className="size-3" />
+        <GitBranch aria-hidden className="size-3.5 text-fg-muted" />
         {source.branch}
       </span>
-      <span className="font-mono text-[11.5px] text-fg-muted">{source.path}</span>
       {others.length > 0 && (
-        <span className="text-[11.5px] text-fg-muted">{`also in ${others.join(", ")}`}</span>
+        <span className="text-[12px] text-fg-muted">{`Also in ${others.join(", ")}`}</span>
       )}
       <span className="flex-1" />
       {incoming ? (
-        <span className="font-mono text-[11.5px] text-info">
-          {`↓ ${sha7(incoming.commit_sha)} · ${incoming.author_name ?? "someone"}`}
-          {incoming.committed_at ? ` · ${formatRelative(incoming.committed_at)}` : ""}
+        <span className="text-[12px] text-fg-secondary">
+          {`Incoming ${sha7(incoming.commit_sha)} by ${incoming.author_name ?? "someone"}`}
+          {incoming.committed_at ? `, ${formatRelative(incoming.committed_at)}` : ""}
         </span>
-      ) : (
+      ) : source.uncommitted ? null : (
         <span
-          className="font-mono text-[11.5px] text-fg-muted"
+          className="text-[12px] text-fg-secondary"
           title={source.fetched_at ? `Fetched ${formatRelative(source.fetched_at)}` : undefined}
         >
-          {source.synced_sha ? `${sha7(source.synced_sha)} · no incoming` : "not synced yet"}
+          {source.synced_sha ? `In sync with ${sha7(source.synced_sha)}` : "Not synced yet"}
         </span>
       )}
       {source.uncommitted && (
-        <span className="font-mono text-[11.5px] text-warning">{`↑ 1 uncommitted · ${source.uncommitted}`}</span>
+        <span
+          className="text-[12px] text-warning"
+          title={
+            source.synced_sha
+              ? `${source.uncommitted}. Pulled ${sha7(source.synced_sha)}.`
+              : source.uncommitted
+          }
+        >
+          1 uncommitted change
+          <span className="sr-only">{`: ${source.uncommitted}`}</span>
+        </span>
       )}
       {source.pull_request && (
         <a
           href={source.pull_request.url}
           target="_blank"
           rel="noreferrer"
-          className="font-mono text-[11.5px] text-info hover:text-info-hover"
+          className="hover:text-white text-[12px] text-fg underline decoration-[rgb(236_237_239/0.32)] underline-offset-3"
         >
           {`PR #${String(source.pull_request.number)}`}
         </a>
@@ -217,19 +229,19 @@ export function SourceBar({
           }}
         >
           <ArrowDown aria-hidden />
-          {source.uncommitted ? "Pull & review" : "Pull"}
+          {source.uncommitted ? "Pull and review" : "Pull"}
         </Button>
       )}
       {canWrite && (
         <Button
-          variant="outline"
+          variant="secondary"
           size="28"
           onClick={() => {
             setDialog("commit");
           }}
         >
           <ArrowUp aria-hidden />
-          Commit & PR…
+          Commit and open PR…
         </Button>
       )}
       {dialog === "commit" && source.source_id && (
@@ -258,7 +270,7 @@ export function SourceBar({
   );
 }
 
-/** The commit composer: message, branch and review requirement, then Commit & open PR. */
+/** The commit composer: message, branch and review requirement, then Commit and open PR. */
 export function CommitComposer({
   instance,
   sourceId,
@@ -308,7 +320,7 @@ export function CommitComposer({
   if (ids.length === 0)
     return <p className="text-[12.5px] text-fg-muted">Pick at least one change to commit.</p>;
   if (preview.isError) return <Callout tone="warning">{describeError(preview.error).reason}</Callout>;
-  const label = preview.data?.mode === "open_pr" ? "Commit & open PR" : "Commit";
+  const label = preview.data?.mode === "open_pr" ? "Commit and open PR" : "Commit";
   return (
     <div className="flex flex-col gap-2">
       <Field label="Commit message">
@@ -324,7 +336,7 @@ export function CommitComposer({
         )}
       </Field>
       <div className="flex flex-wrap items-center gap-2">
-        <span className="font-mono text-[11.5px] text-fg-muted">
+        <span className="text-[13px] text-fg-secondary">
           {preview.data?.sentence ?? "Working out the branch…"}
         </span>
         <span className="flex-1" />
@@ -386,7 +398,7 @@ function CommitDialog({
     <Dialog open onOpenChange={onOpenChange}>
       <DialogContent className="max-w-xl">
         <DialogHeader>
-          <DialogTitle>Commit & PR</DialogTitle>
+          <DialogTitle>Commit and open PR</DialogTitle>
           <DialogDescription>
             What Studio has that the repository doesn't, written into the bound file.
           </DialogDescription>
@@ -405,7 +417,7 @@ function CommitDialog({
                 className="rounded-card border border-border bg-canvas px-3 py-2 text-[12.5px]"
               >
                 <span className="font-mono">{change.path}</span>{" "}
-                <span className="font-mono text-accent">{`+${String(change.additions)}`}</span>{" "}
+                <span className="font-mono text-success">{`+${String(change.additions)}`}</span>{" "}
                 <span className="font-mono text-danger">{`−${String(change.deletions)}`}</span>
                 <p className="text-fg-secondary">{`Draft v${String(change.draft_version ?? "")} · ${change.summary ?? ""}`}</p>
                 {change.outcome.action === "blocked" && (

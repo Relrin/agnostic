@@ -6,11 +6,12 @@ import {
   serviceAccountsGetAccountOptions,
   serviceAccountsGetAccountQueryKey,
   serviceAccountsIssueTokenMutation,
+  serviceAccountsListAccountsQueryKey,
   serviceAccountsRevokeTokenMutation,
   type GatewayTokenOut,
   type NativeTokenOut,
-  type ScopeItemOut,
   type ServiceAccountDetailOut,
+  type ServiceAccountOut,
   type TokenIssuedOut,
 } from "@agnostic/api";
 import {
@@ -24,7 +25,6 @@ import {
   withReauth,
 } from "@agnostic/core";
 import {
-  Avatar,
   Badge,
   Button,
   Callout,
@@ -34,6 +34,7 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
+  DetailAside,
   ErrorState,
   LoadingRows,
   RadioCards,
@@ -42,14 +43,13 @@ import {
   toast,
 } from "@agnostic/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { KeyRound, Plus, X } from "lucide-react";
-import { useState } from "react";
+import { Plus } from "lucide-react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 
 import { InstanceChip, InstanceChips, ReauthNotice, Section, ShowOnce } from "./parts";
 import { envOf, expiryState, formatDate, refreshAccounts, type TokenKind } from "./service-accounts-api";
 
-const ASIDE =
-  "flex w-[460px] max-w-full shrink-0 flex-col gap-5 overflow-y-auto border-l border-border-subtle p-5";
+const ASIDE = "lg:max-w-[460px]";
 
 type AnyToken = NativeTokenOut | GatewayTokenOut;
 
@@ -106,6 +106,14 @@ function RevokeButton({
   const client = useQueryClient();
   const reauth = useReauth();
   const [confirming, setConfirming] = useState(false);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const confirmRef = useRef<HTMLButtonElement>(null);
+  // Swapping the button for its confirmation would drop focus on the page; keep it on the control that replaced it.
+  const returnFocus = useRef(false);
+  useEffect(() => {
+    if (confirming) confirmRef.current?.focus();
+    else if (returnFocus.current) triggerRef.current?.focus();
+  }, [confirming]);
   const revoke = useMutation({
     ...withReauth(reauth, serviceAccountsRevokeTokenMutation()),
     onSuccess: async (data) => {
@@ -117,8 +125,9 @@ function RevokeButton({
   if (!confirming)
     return (
       <Button
+        ref={triggerRef}
         variant="destructive-outline"
-        size="28"
+        size="32"
         aria-label={`Revoke ${token.prefix}`}
         onClick={() => {
           setConfirming(true);
@@ -131,8 +140,9 @@ function RevokeButton({
     <div className="flex basis-full flex-col gap-2">
       <span className="flex items-center gap-1">
         <Button
+          ref={confirmRef}
           variant="destructive-text"
-          size="28"
+          size="32"
           disabled={revoke.isPending}
           onClick={() => {
             revoke.mutate({ path: { account: account.name, token: token.id } });
@@ -142,8 +152,9 @@ function RevokeButton({
         </Button>
         <Button
           variant="ghost"
-          size="28"
+          size="32"
           onClick={() => {
+            returnFocus.current = true;
             setConfirming(false);
           }}
         >
@@ -172,34 +183,39 @@ function TokenCard({
   return (
     <li
       aria-label={`Token ${token.prefix}`}
-      className={cn(
-        "flex flex-col gap-2 rounded-tile border px-3.5 py-3",
-        active ? "border-border" : "border-border-subtle",
-      )}
+      className="flex flex-wrap items-center gap-3 border-b border-border-subtle py-3 last:border-0"
     >
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <span className="flex min-w-0 items-center gap-2">
-          <KeyRound aria-hidden className="size-3.5 shrink-0 text-fg-muted" />
-          <code className={cn("font-mono text-[12.5px]", !active && "text-fg-muted")}>{token.prefix}…</code>
+      <div className="flex min-w-0 flex-[1_1_200px] flex-col gap-0.5">
+        <span className="flex flex-wrap items-baseline gap-2">
+          <code className={cn("font-mono text-[13px]", !active && "text-fg-muted")}>{token.prefix}…</code>
           {!isGateway(token) && token.instance && (
             <InstanceChip instance={token.instance} env={envOf(instances.data, token.instance)} />
           )}
+          {grace ? (
+            <Badge tone="warning">Rotating out</Badge>
+          ) : (
+            <StatusPill status={token.status} quietWhenOk className="text-[12px]" />
+          )}
         </span>
-        {grace ? <Badge tone="warning">ROTATING OUT</Badge> : <StatusPill status={token.status} />}
+        <span className="text-[12px] text-fg-muted">{tokenMeta(token)}</span>
+        {grace && isGateway(token) && (
+          <span className="text-[12px] text-warning">
+            Replaced by a rotation; keeps working until {formatWhen(token.grace_until)}.
+          </span>
+        )}
       </div>
-      <p className="text-[12px] text-fg-muted">{tokenMeta(token)}</p>
-      {grace && isGateway(token) && (
-        <p className="text-[12px] text-warning">
-          Replaced by a rotation; keeps working until {formatWhen(token.grace_until)}.
-        </p>
-      )}
       {canManage && active && (
-        <div className="flex flex-wrap gap-1.5">
+        <div className="flex flex-wrap gap-2">
           {!grace && (
             <Button
               variant="outline"
-              size="28"
+              size="32"
               aria-label={`Rotate ${token.prefix}`}
+              title={
+                isGateway(token)
+                  ? "Issues a new token and keeps the old one valid for 24 h so callers can switch."
+                  : undefined
+              }
               onClick={() => {
                 onRotate(token);
               }}
@@ -314,7 +330,7 @@ function TokenDialog({
               result.replaced_id ? `${account.principal} token rotated` : `${account.principal} token issued`
             }
             tokens={[result.token]}
-            renderTitle={(text) => <DialogTitle className="text-[17px]">{text}</DialogTitle>}
+            renderTitle={(text) => <DialogTitle className="text-[16px]">{text}</DialogTitle>}
             note={
               result.grace_until ? (
                 <p className="text-[12.5px] text-fg-secondary">
@@ -390,6 +406,10 @@ function DeleteDialog({
     ...withReauth(reauth, serviceAccountsDeleteAccountMutation()),
     onSuccess: async () => {
       toast.success(`${account.principal} deleted`);
+      // Drop it from the list first, so the page's default selection doesn't land on the deleted account.
+      client.setQueryData<ServiceAccountOut[]>(serviceAccountsListAccountsQueryKey(), (list) =>
+        list?.filter((item) => item.name !== account.name),
+      );
       onDeleted();
       await refreshAccounts(client);
     },
@@ -432,43 +452,31 @@ function DeleteDialog({
   );
 }
 
-function sourceHeading(
-  source: string,
-  scopeSource: ServiceAccountDetailOut["scope_source"],
-): string | undefined {
-  if (source.startsWith("role:")) return `From the ${source.slice(5)} role`;
-  return scopeSource === "role" ? "Extra scopes" : undefined;
+/** Where one scope comes from, when the account mixes a role with extras: "Viewer role" or "Extra". */
+function sourceLabel(source: string): string {
+  return source.startsWith("role:") ? `${source.slice(5)} role` : "Extra";
 }
 
 function ScopeList({ detail }: { detail: ServiceAccountDetailOut }) {
-  const groups = new Map<string, ScopeItemOut[]>();
-  for (const item of detail.scope_items) groups.set(item.source, [...(groups.get(item.source) ?? []), item]);
-  if (groups.size === 0) return <p className="text-[12.5px] text-fg-muted">No scopes.</p>;
+  if (detail.scope_items.length === 0) return <p className="text-[13px] text-fg-muted">No scopes.</p>;
+  const mixed =
+    new Set(detail.scope_items.map((item) => item.source)).size > 1 || detail.scope_source === "role";
   return (
-    <div className="flex flex-col gap-2.5">
-      {[...groups].map(([source, items]) => {
-        const heading = sourceHeading(source, detail.scope_source);
-        return (
-          <div key={source} className="flex flex-col gap-1.5">
-            {heading && <span className="text-[12px] text-fg-muted">{heading}</span>}
-            <ul aria-label={heading ?? "Scopes"} className="flex flex-wrap gap-1.5">
-              {items.map((item) => (
-                <li
-                  key={item.scope}
-                  title={item.privileged ? "Privileged scope" : undefined}
-                  className={cn(
-                    "rounded-badge border px-1.5 py-0.5 font-mono text-[11.5px]",
-                    item.privileged ? "border-danger/40 text-danger" : "border-border text-fg-secondary",
-                  )}
-                >
-                  {item.scope}
-                </li>
-              ))}
-            </ul>
-          </div>
-        );
-      })}
-    </div>
+    <ul aria-label="Scopes" className="flex flex-col font-mono text-[12px] leading-5">
+      {detail.scope_items.map((item) => (
+        <li key={item.scope} className="flex items-baseline justify-between gap-3">
+          <code
+            title={item.privileged ? "Privileged scope" : undefined}
+            className={cn("min-w-0 break-all", item.privileged && "text-danger")}
+          >
+            {item.scope}
+          </code>
+          {mixed && (
+            <span className="shrink-0 font-sans text-[12px] text-fg-muted">{sourceLabel(item.source)}</span>
+          )}
+        </li>
+      ))}
+    </ul>
   );
 }
 
@@ -489,12 +497,12 @@ function TokenGroup({
   const order = (token: AnyToken) => (token.status === "active" ? (inGrace(token) ? 1 : 0) : 2);
   const sorted = [...tokens].sort((a, b) => order(a) - order(b) || b.created_at.localeCompare(a.created_at));
   return (
-    <div className="flex flex-col gap-2">
-      <span className="text-[12px] font-medium text-fg-muted">{title}</span>
+    <div className="flex flex-col">
+      <span className="eyebrow">{title}</span>
       {sorted.length === 0 ? (
-        <p className="text-[12.5px] text-fg-muted">{empty}</p>
+        <p className="py-2 text-[13px] text-fg-muted">{empty}</p>
       ) : (
-        <ul aria-label={title} className="flex flex-col gap-2">
+        <ul aria-label={title} className="flex flex-col">
           {sorted.map((token) => (
             <TokenCard key={token.id} token={token} {...props} />
           ))}
@@ -504,18 +512,39 @@ function TokenGroup({
   );
 }
 
+/** One aside for the whole lifetime (loading, error, loaded), so its landmark doesn't remount under the reader. */
 function DetailBody({
+  account,
   detail,
-  onClose,
+  loading,
+  focusOnLoad,
+  onFocused,
   onDeleted,
 }: {
-  detail: ServiceAccountDetailOut;
-  onClose: () => void;
+  account: string;
+  detail: ServiceAccountDetailOut | undefined;
+  /** Shown until the detail has loaded: a skeleton or the error. */
+  loading: ReactNode;
+  focusOnLoad: boolean;
+  onFocused: () => void;
   onDeleted: () => void;
 }) {
   const canManage = useCan("service_accounts:manage").allowed === true;
   const [action, setAction] = useState<TokenAction | undefined>();
   const [deleting, setDeleting] = useState(false);
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  const loaded = detail !== undefined;
+  useEffect(() => {
+    if (!focusOnLoad || !loaded) return;
+    headingRef.current?.focus();
+    onFocused();
+  }, [focusOnLoad, loaded, onFocused]);
+  if (!detail)
+    return (
+      <DetailAside label={`${account} details`} className={ASIDE}>
+        {loading}
+      </DetailAside>
+    );
   const expiry = expiryState(detail);
   const canIssue = canManage && !detail.expired && missingTokens(detail).length > 0;
   const onRotate = (token: AnyToken) => {
@@ -523,106 +552,112 @@ function DetailBody({
   };
 
   return (
-    <>
-      <header className="flex flex-col gap-2">
-        <div className="flex items-start justify-between gap-2">
-          <div className="flex min-w-0 items-center gap-2.5">
-            <Avatar id={detail.id} name={detail.name} kind="machine" size={32} />
-            <div className="flex min-w-0 flex-col">
-              <h2 className="truncate text-[17px] font-semibold">{detail.name}</h2>
-              <code className="font-mono text-[12px] text-fg-muted">{detail.principal}</code>
-            </div>
-          </div>
-          <Button variant="icon" size="28" aria-label="Close service account" onClick={onClose}>
-            <X aria-hidden />
-          </Button>
-        </div>
-        {detail.description && <p className="text-[13px] text-fg-secondary">{detail.description}</p>}
-        <p className="flex flex-wrap items-center gap-x-1.5 gap-y-1 text-[12px] text-fg-muted">
-          {detail.privileged && <Badge tone="danger">PRIVILEGED</Badge>}
-          <span>
-            Created {formatDate(detail.created_at)} by {detail.created_by.name}
-          </span>
-          <span aria-hidden>·</span>
-          <span
-            className={cn(
-              expiry.tone === "danger" && "text-danger",
-              expiry.tone === "warning" && "text-warning",
-            )}
+    <DetailAside
+      label={`${account} details`}
+      className={ASIDE}
+      header={
+        <>
+          <h2
+            ref={headingRef}
+            tabIndex={-1}
+            className="truncate font-mono text-[16px] font-medium focus:outline-none"
           >
-            {expiry.tone === "danger" || expiry.text === "No expiry" ? expiry.text : `Expires ${expiry.text}`}
-          </span>
-        </p>
-      </header>
-
-      {detail.expired && (
-        <Callout tone="danger" title="This account has expired">
-          Its tokens no longer work. Create a new service account to keep calling these instances.
-        </Callout>
-      )}
-
-      <Section
-        title="Scopes"
-        action={<span className="text-[12px] text-fg-muted">{detail.source_label}</span>}
-      >
-        <ScopeList detail={detail} />
-      </Section>
-
-      <Section title="Applies on">
-        <InstanceChips instances={detail.instances} />
-        <p className="text-[12.5px] text-fg-secondary">{detail.isolation_note}</p>
-      </Section>
-
-      <Section
-        title="Tokens"
-        action={
-          canIssue ? (
+            {detail.name}
+          </h2>
+          {detail.description && <p className="text-[13px] text-fg-secondary">{detail.description}</p>}
+          <p className="flex flex-wrap items-center gap-x-1.5 gap-y-1 text-[12px] text-fg-muted">
+            {detail.privileged && <Badge tone="danger">Privileged</Badge>}
+            <code className="font-mono">{detail.principal}</code>
+            <span aria-hidden>·</span>
+            <span>
+              Created {formatDate(detail.created_at)} by {detail.created_by.name}
+            </span>
+            <span aria-hidden>·</span>
+            <span
+              className={cn(
+                expiry.tone === "danger" && "text-danger",
+                expiry.tone === "warning" && "text-warning",
+              )}
+            >
+              {expiry.tone === "danger" || expiry.text === "No expiry"
+                ? expiry.text
+                : `Expires ${expiry.text}`}
+            </span>
+          </p>
+        </>
+      }
+      footer={
+        canManage ? (
+          <>
             <Button
-              variant="ghost"
-              size="28"
+              variant="destructive-text"
+              size="32"
+              className="-ml-2"
               onClick={() => {
-                setAction({ mode: "issue" });
+                setDeleting(true);
               }}
             >
-              <Plus aria-hidden />
-              Issue token
+              Delete account
             </Button>
-          ) : undefined
-        }
-      >
-        <TokenGroup
-          title="Native · per instance"
-          tokens={detail.native_tokens}
-          empty="No native tokens."
-          account={detail}
-          canManage={canManage}
-          onRotate={onRotate}
-        />
-        <TokenGroup
-          title="Gateway"
-          tokens={detail.gateway_tokens}
-          empty="No gateway token."
-          account={detail}
-          canManage={canManage}
-          onRotate={onRotate}
-        />
-        <p className="text-[12px] text-fg-muted">{detail.rotation_note}</p>
-      </Section>
+            <code className="font-mono text-[11.5px] text-fg-muted">delete → service_accounts:manage</code>
+          </>
+        ) : undefined
+      }
+    >
+      <div className="flex flex-col gap-6">
+        {detail.expired && (
+          <Callout tone="danger" title="This account has expired">
+            Its tokens no longer work. Create a new service account to keep calling these instances.
+          </Callout>
+        )}
 
-      {canManage && (
-        <div className="mt-auto flex items-center justify-between gap-2 border-t border-border-subtle pt-4">
-          <code className="font-mono text-[11.5px] text-fg-muted">delete → service_accounts:manage</code>
-          <Button
-            variant="destructive-text"
-            size="30"
-            onClick={() => {
-              setDeleting(true);
-            }}
-          >
-            Delete account
-          </Button>
-        </div>
-      )}
+        <Section
+          title="Scopes"
+          action={<span className="text-[12px] text-fg-muted">{detail.source_label}</span>}
+        >
+          <ScopeList detail={detail} />
+          <p className="flex flex-wrap items-baseline gap-2 text-[13px] text-fg-secondary">
+            Applies on <InstanceChips instances={detail.instances} />
+          </p>
+          <p className="text-[13px] text-fg-secondary">{detail.isolation_note}</p>
+        </Section>
+
+        <Section
+          title="Tokens"
+          action={
+            canIssue ? (
+              <Button
+                variant="ghost"
+                size="28"
+                onClick={() => {
+                  setAction({ mode: "issue" });
+                }}
+              >
+                <Plus aria-hidden />
+                Issue token
+              </Button>
+            ) : undefined
+          }
+        >
+          <TokenGroup
+            title="Native · per instance"
+            tokens={detail.native_tokens}
+            empty="No native tokens."
+            account={detail}
+            canManage={canManage}
+            onRotate={onRotate}
+          />
+          <TokenGroup
+            title="Gateway"
+            tokens={detail.gateway_tokens}
+            empty="No gateway token."
+            account={detail}
+            canManage={canManage}
+            onRotate={onRotate}
+          />
+          <p className="text-[12px] text-fg-muted">{detail.rotation_note}</p>
+        </Section>
+      </div>
 
       {action && (
         <TokenDialog
@@ -643,37 +678,40 @@ function DetailBody({
           onDeleted={onDeleted}
         />
       )}
-    </>
+    </DetailAside>
   );
 }
 
-/** `GET /service-accounts/{account}`, then the detail. */
+/** `GET /service-accounts/{account}`, then the detail, docked beside the table. */
 export function AccountDetail({
   account,
-  onClose,
+  focusOnLoad = false,
+  onFocused,
   onDeleted,
 }: {
   account: string;
-  onClose: () => void;
+  /** Move focus to the account's heading once it has loaded (after creating or deleting one). */
+  focusOnLoad?: boolean;
+  onFocused: () => void;
   onDeleted: () => void;
 }) {
   const detail = useQuery(withQueryFn(serviceAccountsGetAccountOptions({ path: { account } })));
   return (
-    <aside aria-label="Service account details" aria-busy={detail.isPending} className={ASIDE}>
-      {detail.isPending ? (
-        <LoadingRows rows={6} label="Loading service account" />
-      ) : detail.isError ? (
-        <>
-          <div className="flex justify-end">
-            <Button variant="icon" size="28" aria-label="Close service account" onClick={onClose}>
-              <X aria-hidden />
-            </Button>
-          </div>
+    <DetailBody
+      account={account}
+      detail={detail.data}
+      loading={
+        detail.isError ? (
           <ErrorState {...describeError(detail.error)} onRetry={() => void detail.refetch()} />
-        </>
-      ) : (
-        <DetailBody detail={detail.data} onClose={onClose} onDeleted={onDeleted} />
-      )}
-    </aside>
+        ) : (
+          <div aria-busy>
+            <LoadingRows rows={6} label="Loading service account" />
+          </div>
+        )
+      }
+      focusOnLoad={focusOnLoad}
+      onFocused={onFocused}
+      onDeleted={onDeleted}
+    />
   );
 }

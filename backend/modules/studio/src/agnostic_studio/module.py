@@ -25,7 +25,7 @@ from agnostic_studio.settings import StudioSettings
 
 class StudioModule(BaseModule):
     name = "studio"
-    version = "0.4.1"
+    version = "0.4.2"
     depends_on = ("access", "audit", "instances", "gateway", "evals", "observe")
 
     def settings_model(self) -> type[BaseSettings] | None:
@@ -64,6 +64,8 @@ class StudioModule(BaseModule):
             AuditActionDecl("components.renamed", "{actor} renamed {component} from {from} to {to} on {instance}"),
             AuditActionDecl("components.archived", "{actor} archived {component} on {instance}"),
             AuditActionDecl("components.restored", "{actor} restored {component} on {instance}"),
+            AuditActionDecl("components.steps.frozen", "{actor} froze the output of {step} in {component} {version}"),
+            AuditActionDecl("components.steps.unfrozen", "{actor} unfroze {step} in {component} {version}"),
             AuditActionDecl("studio.publish", "{actor} published {component} {version} on {instance}: {summary}"),
             AuditActionDecl("studio.promote", "{actor} promoted {component} from {from} to {to} ({outcome})"),
             AuditActionDecl(

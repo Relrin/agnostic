@@ -15,7 +15,19 @@ import {
   type ScopeOut,
 } from "@agnostic/api";
 import { useCan, withQueryFn } from "@agnostic/core";
-import { Badge, Button, Callout, Input, SaveBar, ScopeDiff, Textarea, cn, toast } from "@agnostic/ui";
+import {
+  Badge,
+  Button,
+  Callout,
+  Checkbox,
+  InfoTip,
+  Input,
+  SaveBar,
+  ScopeDiff,
+  Textarea,
+  cn,
+  toast,
+} from "@agnostic/ui";
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Copy } from "lucide-react";
 import { useEffect, useId, useMemo, useState, type ReactNode } from "react";
@@ -33,12 +45,6 @@ import {
   toggleInstance,
   type RoleDraft,
 } from "./roles-api";
-
-const ENV_DOT: Record<InstanceOut["env_tag"], string> = {
-  production: "bg-warning",
-  staging: "bg-info",
-  development: "bg-fg-muted",
-};
 
 /** `value`, once it has stopped changing for `delay` ms. */
 function useSettled<T>(value: T, delay: number): T {
@@ -59,9 +65,9 @@ function Section({ title, hint, children }: { title: string; hint?: ReactNode; c
   return (
     <section aria-labelledby={id} className="flex flex-col gap-2.5">
       <div className="flex flex-wrap items-baseline gap-x-2">
-        <h3 id={id} className="text-[13.5px] font-semibold">
+        <h2 id={id} className="text-[14px] font-medium">
           {title}
-        </h3>
+        </h2>
         {hint && <span className="text-[12px] text-fg-muted">{hint}</span>}
       </div>
       {children}
@@ -69,8 +75,8 @@ function Section({ title, hint, children }: { title: string; hint?: ReactNode; c
   );
 }
 
-/** "Can be bound on": one toggle pill per instance; all on means every instance, present and future. */
-function InstancePills({
+/** "Can be bound on": a checkbox per instance; all checked means every instance, present and future. */
+function InstanceChecks({
   roleName,
   instances,
   base,
@@ -88,37 +94,39 @@ function InstancePills({
   const ids = instances.map((instance) => instance.id);
   const onCount = ids.filter((id) => bindableOn(draft.bindable, id)).length;
   return (
-    <div role="group" aria-label={`Instances ${roleName} can be bound on`} className="flex flex-wrap gap-2">
+    <div
+      role="group"
+      aria-label={`Instances ${roleName} can be bound on`}
+      className="flex flex-wrap items-center gap-x-4 gap-y-2 text-[13px]"
+    >
+      <span aria-hidden className="text-fg-secondary">
+        Can be bound on
+      </span>
       {instances.map((instance) => {
         const on = bindableOn(draft.bindable, instance.id);
         const changed = on !== bindableOn(base.bindable, instance.id);
+        // The last instance can't be unchecked: a role bindable nowhere could never be granted.
+        const last = on && onCount === 1;
         return (
-          <button
+          <span
             key={instance.id}
-            type="button"
-            aria-pressed={on}
-            disabled={disabled || (on && onCount === 1)}
-            title={on && onCount === 1 ? "A role must be bindable on at least one instance." : undefined}
-            className={cn(
-              "inline-flex h-[30px] cursor-pointer items-center gap-2 rounded-full border px-3 font-mono text-[12.5px] disabled:cursor-default",
-              on ? "border-border-strong bg-surface text-fg" : "border-border text-fg-muted",
-              changed && "border-accent/60 bg-accent/9",
-            )}
-            onClick={() => {
-              onChange(toggleInstance(draft.bindable, instance.id, ids));
-            }}
+            title={last ? "A role must be bindable on at least one instance." : undefined}
+            className={cn("-mx-1 rounded-control px-1 py-0.5", changed && "bg-accent/9")}
           >
-            <span
-              aria-hidden
-              className={cn("size-2 rounded-full", on ? ENV_DOT[instance.env_tag] : "bg-border-strong")}
+            <Checkbox
+              label={<code className="font-mono text-[13px]">{instance.slug}</code>}
+              checked={on}
+              disabled={disabled || last}
+              onCheckedChange={() => {
+                onChange(toggleInstance(draft.bindable, instance.id, ids));
+              }}
             />
-            {instance.slug}
-          </button>
+          </span>
         );
       })}
-      {draft.bindable === null && (
-        <span className="self-center text-[12px] text-fg-muted">All instances</span>
-      )}
+      <span className="text-[12px] text-fg-muted">
+        {draft.bindable === null ? "All instances, including new ones. " : ""}Bindings elsewhere are refused.
+      </span>
     </div>
   );
 }
@@ -152,19 +160,21 @@ function TokenScopes({
   return (
     <aside
       aria-label="Token scopes"
-      className="flex w-full shrink-0 flex-col gap-4 overflow-y-auto border-border-subtle p-5 lg:w-[340px] lg:border-l"
+      className="flex w-full shrink-0 flex-col gap-3 overflow-y-auto border-border-subtle bg-inset px-5 py-6 lg:w-[340px] lg:border-l"
     >
-      <div className="flex flex-col gap-1">
-        <div className="flex items-center gap-2">
-          <h2 className="text-[15px] font-semibold">Token scopes</h2>
-          <Badge tone="outline" aria-label={`${String(scopes.length)} scopes`}>
-            {scopes.length}
-          </Badge>
-          {updating && <span className="text-[11.5px] text-fg-muted">Updating…</span>}
-        </div>
-        <p className="text-[12.5px] text-fg-secondary">
-          Added to the JWT of everyone bound to {role.name}, on bound instances.
-        </p>
+      <div className="flex items-center gap-2">
+        <h2 className="text-[14px] font-medium">Token scopes</h2>
+        <InfoTip label="About token scopes">
+          Added to the JWT of everyone bound to {role.name}, on the instances it can be bound on.
+        </InfoTip>
+        <Badge tone="outline" aria-label={`${String(scopes.length)} scopes`}>
+          {scopes.length}
+        </Badge>
+        {updating && (
+          <span role="status" className="text-[12px] text-fg-muted">
+            Updating…
+          </span>
+        )}
       </div>
 
       <div className="flex flex-col rounded-tile border border-border bg-inset">
@@ -193,7 +203,7 @@ function TokenScopes({
         aria-label="When you save"
         className="flex flex-col gap-2 rounded-tile border border-border p-3 text-[12.5px]"
       >
-        <h3 className="text-[13px] font-semibold">When you save</h3>
+        <h3 className="text-[13px] font-medium">When you save</h3>
         {dirty && (added.length > 0 || removed.length > 0) && (
           <ScopeDiff label="Scope changes" lines={preview?.lines ?? []} />
         )}
@@ -312,83 +322,91 @@ export function RoleEditor({
   return (
     <>
       <div className="flex min-w-0 flex-1 flex-col overflow-y-auto">
-        <div className="flex flex-col gap-6 px-6 pt-5 pb-8">
+        <div className="flex flex-col gap-5 px-6 pt-6 pb-8">
           <div className="flex flex-col gap-2">
-            <div className="flex flex-wrap items-center gap-2">
-              <span aria-hidden className="size-2.5 rounded-full" style={{ backgroundColor: draft.color }} />
-              <Input
-                aria-label="Role name"
-                className="h-9 max-w-[360px] border-transparent bg-transparent px-1 text-[20px] font-semibold hover:border-border focus:border-border-strong"
-                readOnly={!canWrite}
-                maxLength={80}
-                value={draft.name}
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex min-w-0 items-center gap-2">
+                <h1 className="min-w-0 text-[24px] leading-8 font-medium tracking-[-0.01em] break-words">
+                  {canWrite ? (
+                    <Input
+                      aria-label="Role name"
+                      className="-ml-1 [field-sizing:content] h-9 max-w-[420px] min-w-[8ch] border-transparent bg-transparent px-1 text-[24px] font-medium hover:border-border focus:border-border-strong"
+                      maxLength={80}
+                      value={draft.name}
+                      onChange={(event) => {
+                        set({ name: event.target.value });
+                      }}
+                    />
+                  ) : (
+                    base.name
+                  )}
+                </h1>
+                <InfoTip label={`About the ${base.name} role`}>
+                  {base.description || "No description yet."}
+                </InfoTip>
+                {role.kind === "built_in" && <Badge tone="outline">Built in</Badge>}
+              </div>
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                <HoldersSheet role={base} instances={instances} />
+                <VersionsSheet role={base} />
+                {canWrite && (
+                  <Button
+                    variant="outline"
+                    size="32"
+                    disabled={duplicate.isPending}
+                    onClick={() => {
+                      duplicate.mutate({ path: { role_id: role.id }, body: {} });
+                    }}
+                  >
+                    <Copy aria-hidden />
+                    Duplicate
+                  </Button>
+                )}
+                {canWrite && role.kind === "built_in" && (
+                  <ResetRoleDialog
+                    role={base}
+                    onReset={(result) => {
+                      save.reset();
+                      adopt(result.role);
+                      toast.success(`${result.role.name} reset to its defaults`);
+                    }}
+                  />
+                )}
+                {canDelete && role.kind === "custom" && (
+                  <DeleteRoleDialog
+                    role={base}
+                    instances={instances}
+                    onDeleted={() => {
+                      onSelect(undefined);
+                    }}
+                  />
+                )}
+              </div>
+            </div>
+            {canWrite && (
+              <Textarea
+                aria-label="Description"
+                rows={2}
+                className="-ml-1 max-w-[640px] resize-none border-transparent bg-transparent px-1 text-[13px] text-fg-secondary hover:border-border focus:border-border-strong"
+                placeholder="What this role is for"
+                value={draft.description}
                 onChange={(event) => {
-                  set({ name: event.target.value });
+                  set({ description: event.target.value });
                 }}
               />
-              {role.kind === "built_in" && <Badge tone="outline">built in</Badge>}
-            </div>
-            <Textarea
-              aria-label="Description"
-              rows={2}
-              className="max-w-[640px] resize-none border-transparent bg-transparent px-1 text-[13.5px] text-fg-secondary hover:border-border focus:border-border-strong"
-              readOnly={!canWrite}
-              placeholder="What this role is for"
-              value={draft.description}
-              onChange={(event) => {
-                set({ description: event.target.value });
-              }}
-            />
-            <div className="flex flex-wrap items-center gap-1">
-              <HoldersSheet role={base} instances={instances} />
-              <VersionsSheet role={base} />
-              {canWrite && (
-                <Button
-                  variant="ghost"
-                  size="30"
-                  disabled={duplicate.isPending}
-                  onClick={() => {
-                    duplicate.mutate({ path: { role_id: role.id }, body: {} });
-                  }}
-                >
-                  <Copy aria-hidden />
-                  Duplicate
-                </Button>
-              )}
-              {canWrite && role.kind === "built_in" && (
-                <ResetRoleDialog
-                  role={base}
-                  onReset={(result) => {
-                    save.reset();
-                    adopt(result.role);
-                    toast.success(`${result.role.name} reset to its defaults`);
-                  }}
-                />
-              )}
-              {canDelete && role.kind === "custom" && (
-                <DeleteRoleDialog
-                  role={base}
-                  instances={instances}
-                  onDeleted={() => {
-                    onSelect(undefined);
-                  }}
-                />
-              )}
-            </div>
+            )}
           </div>
 
-          <Section title="Can be bound on" hint="Bindings on other instances are refused.">
-            <InstancePills
-              roleName={base.name}
-              instances={instances}
-              base={saved}
-              draft={draft}
-              disabled={!canWrite}
-              onChange={(bindable) => {
-                set({ bindable });
-              }}
-            />
-          </Section>
+          <InstanceChecks
+            roleName={base.name}
+            instances={instances}
+            base={saved}
+            draft={draft}
+            disabled={!canWrite}
+            onChange={(bindable) => {
+              set({ bindable });
+            }}
+          />
 
           <Section title="Permissions" hint="Scopes are resource:action; tinted cells are unsaved.">
             <PermissionMatrix

@@ -1,4 +1,5 @@
-// A small "are you sure" dialog for destructive actions (remove people, delete a group).
+// A small "are you sure" dialog for destructive actions (remove people, delete a group, revoke an invitation).
+// Focus goes back to the button that opened it; `onCloseAutoFocus` picks another target when that button is gone.
 import {
   Button,
   Dialog,
@@ -18,6 +19,7 @@ export function ConfirmDialog({
   confirmLabel,
   pending = false,
   onConfirm,
+  onCloseAutoFocus,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -26,10 +28,11 @@ export function ConfirmDialog({
   confirmLabel: string;
   pending?: boolean;
   onConfirm: () => void;
+  onCloseAutoFocus?: (event: Event) => void;
 }) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent>
+      <DialogContent {...(onCloseAutoFocus ? { onCloseAutoFocus } : {})}>
         <DialogHeader>
           <DialogTitle>{title}</DialogTitle>
           <DialogDescription>{children}</DialogDescription>

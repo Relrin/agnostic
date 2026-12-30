@@ -144,9 +144,13 @@ they're described by the runtime's own OpenAPI document and not repeated here.
 | Method | Path | Does |
 |---|---|---|
 | `POST` | `/api/v1/context/data-subject-requests` | Delete one person's learnings on every instance where you hold learnings:delete |
+| `POST` | `/api/v1/instances/{instance}/files/folders` | Create a folder in an agent filesystem (needs filesystem:write and the bridge) |
 | `GET` | `/api/v1/instances/{instance}/files/provenance` | Which runs wrote and read a workspace file (exact with agnostic-bridge, otherwise best effort) |
+| `POST` | `/api/v1/instances/{instance}/files/uploads` | Upload text files into a folder of an agent filesystem (needs filesystem:write and the bridge) |
+| `GET` | `/api/v1/instances/{instance}/files/write-support` | Whether you can upload files and create folders here, and the upload limits |
 | `GET` | `/api/v1/instances/{instance}/knowledge/bases` | Knowledge bases with entry counts, vector databases and the agents and teams that read them |
 | `GET` | `/api/v1/instances/{instance}/knowledge/content` | Knowledge content filtered by status, type and text, with status and type counts (needs knowledge:read) |
+| `POST` | `/api/v1/instances/{instance}/knowledge/crawl` | Add a URL and the same-site pages it links to, up to `levels` deep (needs knowledge:write and the bridge) |
 | `GET` | `/api/v1/instances/{instance}/learnings/counts` | Learning records per type (needs learnings:read) |
 | `POST` | `/api/v1/instances/{instance}/learnings/delete-user` | Delete one user's learnings, or one type of them, after typing the user id (needs learnings:delete) |
 | `GET` | `/api/v1/instances/{instance}/memories/duplicates` | Likely duplicate memories of one user (trigram similarity; needs memories:read) |
@@ -428,13 +432,18 @@ they're described by the runtime's own OpenAPI document and not repeated here.
 | `POST` | `/api/v1/instances/{instance}/studio/components/{component_id}/configs/{version}/publish` | Publish a draft; failed gates need override_reason and evals:gates:override |
 | `POST` | `/api/v1/instances/{instance}/studio/components/{component_id}/configs/{version}/set-current` | Make a published version current (rollback) |
 | `GET` | `/api/v1/instances/{instance}/studio/components/{component_id}/diff` | Field-level and code diff between two versions |
+| `GET` | `/api/v1/instances/{instance}/studio/components/{component_id}/frozen-steps` | The draft's frozen steps, with the outputs they reuse |
 | `GET` | `/api/v1/instances/{instance}/studio/components/{component_id}/promotions` | Recent promotions of this component to other instances |
 | `POST` | `/api/v1/instances/{instance}/studio/components/{component_id}/promotions` | Dry run: does every registry reference and pinned member exist on the target? |
 | `GET` | `/api/v1/instances/{instance}/studio/components/{component_id}/publish-check` | Validation and eval gates for publishing a version |
 | `POST` | `/api/v1/instances/{instance}/studio/components/{component_id}/restore` | Restore an archived component |
 | `GET` | `/api/v1/instances/{instance}/studio/components/{component_id}/step-runs` | A step's latest results from the workflow's recent runs |
 | `GET` | `/api/v1/instances/{instance}/studio/components/{component_id}/step-stats` | Average duration, runs and failures per step, from the traces |
+| `PUT` | `/api/v1/instances/{instance}/studio/components/{component_id}/steps/{step}/frozen` | Freeze a step's output: a later step run on its own starts from it |
+| `DELETE` | `/api/v1/instances/{instance}/studio/components/{component_id}/steps/{step}/frozen` | Unfreeze a step so it runs again |
+| `POST` | `/api/v1/instances/{instance}/studio/components/{component_id}/steps/{step}/test-runs` | Run one workflow step on its own and stream its events (its agent, team or workflow; 501 otherwise) |
 | `POST` | `/api/v1/instances/{instance}/studio/components/{component_id}/test-runs` | Run a draft version and stream its events (delegated elevation; needs components:write and run) |
+| `POST` | `/api/v1/instances/{instance}/studio/format` | Code formatted with ruff, then linted; nothing is stored |
 | `POST` | `/api/v1/instances/{instance}/studio/parse` | Code read back into a config, with what can't be stored located |
 | `POST` | `/api/v1/instances/{instance}/studio/promotions/{promotion_id}/apply` | Create the drafts on the target (and publish) |
 | `GET` | `/api/v1/instances/{instance}/studio/registry` | Everything Studio can compose with, with used-by counts |

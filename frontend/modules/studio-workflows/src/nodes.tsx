@@ -2,11 +2,14 @@
 // frame (Steps, Loop, Parallel) holding its steps, the workflow's input and output, the drop zone of an empty lane,
 // and sticky notes. The look comes from `@agnostic/ui`; this file wires it to React Flow and the builder.
 import {
+  Button,
+  FROZEN_HINT,
   FlowIoNode,
   FlowNodeFrame,
   GroupFrame,
   InsertButton,
   StickyNote,
+  cn,
   portDotStyle,
   type ExecutorKind,
   type FlowRow,
@@ -14,13 +17,14 @@ import {
   type WorkflowNodeStatus,
 } from "@agnostic/ui";
 import { Handle, NodeToolbar, Position, type Node, type NodeProps } from "@xyflow/react";
-import { Eye, Plus, X } from "lucide-react";
+import { Eye, Play, Plus, X } from "lucide-react";
 import { memo, useCallback, useState, type CSSProperties, type DragEvent } from "react";
 
 import { readDragItem, useBuilderContext } from "./context";
 import { useBuilder } from "./history";
 import type { Note } from "./notes";
 import type { StepResult } from "./run-test";
+import { ago, cantRunAlone, useStepTools } from "./step-tools";
 import { children, nodeAt, type NodeType, type Slot } from "./tree";
 
 export type ComponentData = {
@@ -96,6 +100,8 @@ function OutputPopover({
   result: StepResult;
   onClose: () => void;
 }) {
+  const tools = useStepTools();
+  const frozen = tools.frozen.get(title);
   return (
     <div
       role="dialog"
@@ -103,7 +109,7 @@ function OutputPopover({
       className="nodrag nowheel w-[300px] rounded-tile border border-border-dashed bg-surface-raised shadow-popover"
     >
       <div className="flex items-center gap-2 border-b border-border py-1.5 pr-1.5 pl-3">
-        <span className="flex-1 truncate text-[12px] font-semibold">{`Output · ${title}`}</span>
+        <span className="flex-1 truncate text-[12px] font-medium">{`Output · ${title}`}</span>
         <button
           type="button"
           aria-label="Close output"
@@ -117,7 +123,7 @@ function OutputPopover({
         <p className="m-0 px-3 py-2.5 font-mono text-[11.5px] text-danger">{result.error}</p>
       ) : (
         <pre className="m-0 max-h-56 overflow-auto px-3 py-2.5 font-mono text-[11.5px] leading-relaxed whitespace-pre-wrap text-fg-prose">
-          {result.content || "No output yet."}
+          {(frozen?.output ?? result.content) || "No output yet."}
         </pre>
       )}
       {result.tools.length > 0 && (
@@ -125,12 +131,56 @@ function OutputPopover({
           {`tools · ${result.tools.join(", ")}`}
         </p>
       )}
+      <FreezeBar step={title} result={result} />
     </div>
   );
 }
 
+/** "Frozen from the run 2 min ago · Unfreeze", or "Freeze" for a step that finished with an output. */
+export function FreezeBar({ step, result }: { step: string; result: StepResult | undefined }) {
+  const tools = useStepTools();
+  const frozen = tools.frozen.get(step);
+  if (frozen) {
+    return (
+      <div className="flex items-center justify-between gap-2 border-t border-border px-3 py-2 text-[12px] text-fg-muted">
+        <span>{`Frozen from the run ${ago(frozen.frozen_at)}`}</span>
+        {tools.canFreeze && (
+          <Button
+            variant="secondary"
+            size="28"
+            onClick={() => {
+              tools.unfreeze(step);
+            }}
+          >
+            Unfreeze
+          </Button>
+        )}
+      </div>
+    );
+  }
+  if (!tools.canFreeze || result?.status !== "done" || !result.content) return null;
+  return (
+    <div className="flex items-center justify-between gap-2 border-t border-border px-3 py-2 text-[12px] text-fg-muted">
+      <span>{FROZEN_HINT}</span>
+      <Button
+        variant="secondary"
+        size="28"
+        onClick={() => {
+          tools.freeze(step, result.content, tools.single?.step === step ? tools.single.runId : undefined);
+        }}
+      >
+        Freeze
+      </Button>
+    </div>
+  );
+}
+
+const HEADER_BUTTON =
+  "nodrag inline-flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-[6px] border border-border-strong bg-transparent text-fg-secondary hover:text-fg focus-visible:ring-1 focus-visible:ring-accent focus-visible:outline-none aria-pressed:bg-segment-active";
+
 export const ComponentView = memo(function ComponentView({ data }: NodeProps<ComponentFlowNode>) {
-  const { store } = useBuilderContext();
+  const { store, doc } = useBuilderContext();
+  const tools = useStepTools();
   const selected = useBuilder(
     store,
     (state) => state.selected === data.path || state.picked.includes(data.path),
@@ -138,6 +188,8 @@ export const ComponentView = memo(function ComponentView({ data }: NodeProps<Com
   const [inspecting, setInspecting] = useState(false);
   const result = data.result;
   const inspectable = Boolean(result && (result.content || result.error));
+  const node = nodeAt(doc.config, data.path);
+  const runnable = tools.canRun && data.type === "Step" && !cantRunAlone(node);
   const renderPort = useCallback(
     (row: Extract<FlowRow, { kind: "in" | "out" }>) => (
       <Port id={row.id} side={row.kind} type={row.port} connected={data.connected.includes(row.id)} />
@@ -155,6 +207,7 @@ export const ComponentView = memo(function ComponentView({ data }: NodeProps<Com
         meta={data.meta}
         status={data.status}
         time={data.time}
+        frozen={result?.frozen}
         problems={data.problems}
         selected={selected}
         onSelect={() => {
@@ -162,19 +215,34 @@ export const ComponentView = memo(function ComponentView({ data }: NodeProps<Com
         }}
         renderPort={renderPort}
         actions={
-          inspectable ? (
-            <button
-              type="button"
-              aria-label={`Inspect the output of ${data.title}`}
-              aria-pressed={inspecting}
-              onClick={() => {
-                setInspecting((open) => !open);
-              }}
-              className="nodrag inline-flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-[6px] border border-border-strong bg-transparent text-fg-secondary hover:text-fg focus-visible:ring-1 focus-visible:ring-accent focus-visible:outline-none aria-pressed:bg-segment-active"
-            >
-              <Eye aria-hidden className="size-3.5" />
-            </button>
-          ) : undefined
+          <>
+            {runnable && (
+              <button
+                type="button"
+                aria-label={`Run ${data.title || "the step"} on its own`}
+                title={`Run ${data.title || "the step"} on its own`}
+                onClick={() => {
+                  tools.runAlone(data.path);
+                }}
+                className={cn(HEADER_BUTTON, "border-transparent")}
+              >
+                <Play aria-hidden className="size-3.5 fill-current" />
+              </button>
+            )}
+            {inspectable && (
+              <button
+                type="button"
+                aria-label={`Inspect the output of ${data.title}`}
+                aria-pressed={inspecting}
+                onClick={() => {
+                  setInspecting((open) => !open);
+                }}
+                className={HEADER_BUTTON}
+              >
+                <Eye aria-hidden className="size-3.5" />
+              </button>
+            )}
+          </>
         }
       />
       {result && (

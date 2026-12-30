@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Any, Literal
+from typing import Any, Literal, cast
 
 from pydantic import BaseModel, Field
 
@@ -320,6 +320,60 @@ class HealthOut(BaseModel):
         )
 
 
+class DatabaseOut(BaseModel):
+    """One database id from ``/config``, with the features that store data in it and the tables they report."""
+
+    id: str
+    os_database: bool = Field(description="The OS-level database (``os_database``)")
+    domains: list[str] = Field(description='Sections that use it, e.g. ["session", "memory", "traces"]')
+    tables: list[str] = Field(description="Table names the runtime reports for it, sorted")
+
+
+def _dicts(value: object) -> list[dict[str, Any]]:
+    return (
+        [cast("dict[str, Any]", item) for item in cast("list[object]", value) if isinstance(item, dict)]
+        if isinstance(value, list)
+        else []
+    )
+
+
+def _strings(value: object) -> list[str]:
+    return [item for item in cast("list[object]", value) if isinstance(item, str)] if isinstance(value, list) else []
+
+
+def _database_details(config: dict[str, Any]) -> list[DatabaseOut]:
+    domains: dict[str, list[str]] = {db_id: [] for db_id in _strings(config.get("databases"))}
+    tables: dict[str, set[str]] = {db_id: set() for db_id in domains}
+    # Per-feature sections list the databases they write to as ``{"dbs": [{"db_id", "tables"}]}``.
+    for section, value in config.items():
+        if not isinstance(value, dict):
+            continue
+        for entry in _dicts(cast("dict[str, Any]", value).get("dbs")):
+            db_id = entry.get("db_id")
+            if not isinstance(db_id, str):
+                continue
+            used_by = domains.setdefault(db_id, [])
+            if section not in used_by:
+                used_by.append(section)
+            tables.setdefault(db_id, set()).update(_strings(entry.get("tables")))
+    os_database = config.get("os_database")
+    return [
+        DatabaseOut(id=db_id, os_database=db_id == os_database, domains=sorted(used), tables=sorted(tables[db_id]))
+        for db_id, used in domains.items()
+    ]
+
+
+def _excluded_route_paths(config: dict[str, Any]) -> list[str] | None:
+    # AgentOS keeps the JWT middleware's exempt paths out of /config today; read them if a runtime ever reports them,
+    # and say "unknown" (None) rather than guessing the defaults.
+    authorization = config.get("authorization")
+    if isinstance(authorization, dict):
+        paths: object = cast("dict[str, Any]", authorization).get("excluded_route_paths")
+        if isinstance(paths, list):
+            return _strings(cast("list[object]", paths))
+    return None
+
+
 class ConfigOut(BaseModel):
     """``GET /config`` of the runtime, as last fetched; sections are passed through as AgentOS returns them."""
 
@@ -336,12 +390,20 @@ class ConfigOut(BaseModel):
     teams: list[Any]
     workflows: list[Any]
     sections: dict[str, Any] = Field(description="traces, queue, memory, knowledge, learning, session, …")
+    authorization_enabled: bool | None = Field(
+        description="The runtime verifies JWTs and enforces scopes (its ``auth_mode`` is jwt); None until probed"
+    )
+    excluded_route_paths: list[str] | None = Field(
+        description="Paths the runtime serves without a token; None when the runtime doesn't report them"
+    )
+    database_details: list[DatabaseOut] = Field(description="Each database with the sections and tables using it")
 
     @classmethod
     def from_view(cls, view: ConfigView) -> ConfigOut:
         config = dict(view.config or {})
         listed = ("available_models", "databases", "interfaces", "agents", "teams", "workflows")
         scalars = ("os_id", "name", "description", "os_database")
+        auth_mode = view.instance.auth_mode.value
         return cls(
             instance_id=view.instance.id,
             fetched_at=view.fetched_at,
@@ -356,4 +418,7 @@ class ConfigOut(BaseModel):
             teams=list(config.get("teams") or []),
             workflows=list(config.get("workflows") or []),
             sections={key: value for key, value in config.items() if key not in listed and key not in scalars},
+            authorization_enabled=None if auth_mode == "unknown" else auth_mode == "jwt",
+            excluded_route_paths=_excluded_route_paths(config),
+            database_details=_database_details(config),
         )

@@ -65,7 +65,7 @@ function wholeNumber(text: string, min: number, max: number): number | undefined
 function FormSection({ title, children }: { title: string; children: ReactNode }) {
   return (
     <fieldset className="flex flex-col gap-3 border-t border-border-subtle pt-4">
-      <legend className="float-left mb-1 text-[13.5px] font-semibold">{title}</legend>
+      <legend className="float-left mb-1 text-[14px] font-medium">{title}</legend>
       {children}
     </fieldset>
   );

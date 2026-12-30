@@ -68,7 +68,7 @@ describe("ApprovalsPage", () => {
     expect(screen.getByRole("tab", { name: /Approved/ })).toHaveTextContent("41");
     expect(screen.getByRole("tab", { name: /Rejected/ })).toHaveTextContent("6");
     const table = await screen.findByRole("table", { name: "Approvals" });
-    expect(within(table).getByText("blocking · apv_7Kq2")).toBeInTheDocument();
+    expect(within(table).getAllByRole("button", { name: "refund_customer" })).toHaveLength(2);
     expect(within(table).getByText("zd:48121")).toBeInTheDocument();
     expect(within(table).getByRole("columnheader", { name: "Expires" })).toBeInTheDocument();
     expect(screen.getByText(/^3 waiting · oldest 2h 1[34]m$/)).toBeInTheDocument();
@@ -79,35 +79,64 @@ describe("ApprovalsPage", () => {
     renderPage(ApprovalsPage, { path: PATH, url: "/i/prod-agentos/approvals?tool=apply_account_credit" });
     const table = await screen.findByRole("table", { name: "Approvals" });
     await waitFor(() => {
-      expect(within(table).queryByText("blocking · apv_7Kq2")).not.toBeInTheDocument();
+      expect(within(table).queryByText("zd:48121")).not.toBeInTheDocument();
     });
-    expect(within(table).getByText("blocking · apv_7Kp4")).toBeInTheDocument();
+    expect(within(table).getByRole("button", { name: "apply_account_credit" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Tool: apply_account_credit" })).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "Clear filters" }));
     await user.click(screen.getByRole("tab", { name: /Rejected/ }));
-    expect(await screen.findByText("blocking · apv_7Hk3")).toBeInTheDocument();
-    expect(screen.getByRole("columnheader", { name: "Resolved" })).toBeInTheDocument();
-    expect(screen.getByText(/Omar Haddad · /)).toBeInTheDocument();
+    expect(await screen.findByText("zd:44871")).toBeInTheDocument();
+    const rejected = screen.getByRole("table", { name: "Approvals" });
+    expect(within(rejected).getByRole("columnheader", { name: "Resolved" })).toBeInTheDocument();
+    expect(within(rejected).getByText("Omar Haddad")).toBeInTheDocument();
+  });
+
+  it("selects the first approval by default and the first row of a tab when switching", async () => {
+    const user = userEvent.setup();
+    renderPage(ApprovalsPage, { path: PATH, url: "/i/prod-agentos/approvals" });
+    const aside = await screen.findByRole("complementary", { name: "Approval details" });
+    expect(await within(aside).findByText("zd:48121", { selector: "dd" })).toBeInTheDocument();
+    const table = screen.getByRole("table", { name: "Approvals" });
+    const [first] = within(table).getAllByRole("button", { name: "refund_customer" });
+    expect(first).toHaveAttribute("aria-pressed", "true");
+
+    await user.click(screen.getByRole("tab", { name: /Rejected/ }));
+    const rejected = await screen.findByRole("complementary", { name: "Approval details" });
+    expect(await within(rejected).findByRole("group", { name: "Resolution" })).toHaveTextContent(
+      "Rejected by Omar Haddad",
+    );
+    expect(within(rejected).getByText("zd:44871", { selector: "dd" })).toBeInTheDocument();
+  });
+
+  it("selects the approval a row click picks", async () => {
+    const user = userEvent.setup();
+    renderPage(ApprovalsPage, { path: PATH, url: "/i/prod-agentos/approvals" });
+    await user.click(await screen.findByRole("button", { name: "apply_account_credit" }));
+    const aside = await screen.findByRole("complementary", { name: "Approval details" });
+    expect(await within(aside).findByRole("heading", { name: "apply_account_credit" })).toBeInTheDocument();
+    expect(within(aside).getByText("Agent team")).toBeInTheDocument();
+    expect(within(aside).getByRole("button", { name: "Approve" })).toBeInTheDocument();
   });
 
   it("opens an approval with its context and timeline", async () => {
-    const user = userEvent.setup();
-    renderPage(ApprovalsPage, { path: PATH, url: "/i/prod-agentos/approvals" });
-    await user.click(await screen.findByText("blocking · apv_7Kq2"));
+    renderPage(ApprovalsPage, { path: PATH, url: "/i/prod-agentos/approvals?approval=apv_7Kq2" });
     const aside = await screen.findByRole("complementary", { name: "Approval details" });
     expect(await within(aside).findByRole("heading", { name: "refund_customer" })).toBeInTheDocument();
-    expect(within(aside).getByText("RUN PAUSED")).toBeInTheDocument();
+    expect(within(aside).getByText("Run paused")).toBeInTheDocument();
+    expect(within(aside).getByText("Agent")).toBeInTheDocument();
     expect(within(aside).getByText(/My card was charged twice for order #4471/)).toBeInTheDocument();
     expect(within(aside).getByText(/Refunding the duplicate charge/)).toBeInTheDocument();
     const timeline = within(aside).getByRole("list", { name: "Approval timeline" });
+    expect(within(timeline).getByText("Routed to Support AI and Billing ops")).toBeInTheDocument();
     expect(within(timeline).getByText("Viewed by Maya Chen")).toBeInTheDocument();
     expect(within(timeline).getByText("Waiting for a decision")).toBeInTheDocument();
     expect(within(aside).getByRole("link", { name: /Open session/ })).toHaveAttribute(
       "href",
       "/i/prod-agentos/sessions/ses_4471a",
     );
-    expect(within(aside).getByText("You resolve as Daniel Okafor.", { exact: false })).toBeInTheDocument();
+    expect(within(aside).getByText("You approve or reject as Daniel Okafor.")).toBeInTheDocument();
+    expect(within(aside).getByRole("button", { name: "Who can approve" })).toBeInTheDocument();
   });
 
   it("needs a note to reject and sends it", async () => {
@@ -115,15 +144,19 @@ describe("ApprovalsPage", () => {
     const sent = captureDecisions();
     renderPage(ApprovalsPage, { path: PATH, url: "/i/prod-agentos/approvals?approval=apv_7Kq2" });
     const aside = await screen.findByRole("complementary", { name: "Approval details" });
-    const reject = await within(aside).findByRole("button", { name: "Reject" });
+    const reject = await within(aside).findByRole("button", { name: "Reject refund" });
     expect(reject).toBeDisabled();
-    await user.type(within(aside).getByLabelText("Note · required to reject"), "Outside the refund window.");
+    await user.type(within(aside).getByLabelText("Note (required to reject)"), "Outside the refund window.");
     expect(reject).toBeEnabled();
     await user.click(reject);
     await waitFor(() => {
       expect(sent).toEqual([{ decision: "reject", note: "Outside the refund window." }]);
     });
-    expect(await within(aside).findByText("Rejected · the run is continuing.")).toBeInTheDocument();
+    const outcome = await within(aside).findByText("Rejected · the run is continuing.");
+    // The buttons are gone, so the outcome takes focus.
+    await waitFor(() => {
+      expect(outcome).toHaveFocus();
+    });
   });
 
   it("approves with edited arguments and shows the diff", async () => {
@@ -131,7 +164,7 @@ describe("ApprovalsPage", () => {
     const sent = captureDecisions();
     renderPage(ApprovalsPage, { path: PATH, url: "/i/prod-agentos/approvals?approval=apv_7Kq2" });
     const aside = await screen.findByRole("complementary", { name: "Approval details" });
-    const toggle = await within(aside).findByRole("button", { name: "Edit before approving" });
+    const toggle = await within(aside).findByRole("button", { name: "Edit arguments" });
     await user.click(toggle);
     expect(within(aside).getByRole("button", { name: "Done editing" })).toHaveAttribute(
       "aria-pressed",
@@ -140,10 +173,12 @@ describe("ApprovalsPage", () => {
     const amount = within(aside).getByLabelText("amount");
     await user.clear(amount);
     await user.type(amount, "45");
-    const diff = within(aside).getByRole("definition");
+    const diff = within(within(aside).getByRole("region", { name: "Tool arguments" })).getByRole(
+      "definition",
+    );
     expect(diff).toHaveTextContent("49");
     expect(diff).toHaveTextContent("45");
-    await user.click(within(aside).getByRole("button", { name: "Approve & continue run" }));
+    await user.click(within(aside).getByRole("button", { name: "Approve refund" }));
     await waitFor(() => {
       expect(sent).toEqual([
         {
@@ -170,7 +205,7 @@ describe("ApprovalsPage", () => {
       url: "/i/prod-agentos/approvals?approval=apv_7Kq2&intent=reject",
     });
     const aside = await screen.findByRole("complementary", { name: "Approval details" });
-    const note = await within(aside).findByLabelText("Note · required to reject");
+    const note = await within(aside).findByLabelText("Note (required to reject)");
     await waitFor(() => {
       expect(note).toHaveFocus();
     });
@@ -186,7 +221,7 @@ describe("ApprovalsPage", () => {
     const resolution = await within(aside).findByRole("group", { name: "Resolution" });
     expect(within(resolution).getByText("Rejected by Omar Haddad")).toBeInTheDocument();
     expect(within(resolution).getByText(/Outside the 30-day refund window/)).toBeInTheDocument();
-    expect(within(aside).queryByRole("button", { name: "Reject" })).not.toBeInTheDocument();
+    expect(within(aside).queryByRole("button", { name: /^Reject/ })).not.toBeInTheDocument();
   });
 
   it("turns Slack notifications on for new approvals", async () => {
@@ -214,7 +249,7 @@ describe("ApprovalsPage", () => {
       }),
     );
     renderPage(ApprovalsPage, { path: PATH, url: "/i/prod-agentos/approvals" });
-    const toggle = await screen.findByRole("switch", { name: "Notify me in Slack" });
+    const toggle = await screen.findByRole("checkbox", { name: "Notify me in Slack" });
     expect(toggle).toHaveAttribute("aria-checked", "false");
     await user.click(toggle);
     await waitFor(() => {

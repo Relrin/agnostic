@@ -1,15 +1,22 @@
+// The durable queue: health, workers, jobs by state, and the job aside for failed-job recovery.
 import { describeError, problemCode, type QueueJobOut } from "@agnostic/api";
 import { formatCount } from "@agnostic/core";
 import {
   Button,
   Callout,
+  Checkbox,
   DataTable,
   EmptyState,
-  EntitySquare,
   ErrorState,
+  InfoTip,
+  KindLabel,
   LoadingRows,
+  PageActions,
+  PageIntro,
   Pager,
-  StatusPill,
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
   Tabs,
   TabsList,
   TabsTrigger,
@@ -18,11 +25,11 @@ import {
 } from "@agnostic/ui";
 import { useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate, useParams, useSearch } from "@tanstack/react-router";
-import { RefreshCw } from "lucide-react";
-import type { ReactNode } from "react";
+import { Columns3, RefreshCw } from "lucide-react";
+import { useState, type ReactNode } from "react";
 
 import { ConfigStrip, StatCards, Workers } from "./health";
-import { JobDetail } from "./job-detail";
+import { JobDetail, JobStatusText } from "./job-detail";
 import {
   JOB_STATUSES,
   PAGE_SIZE,
@@ -88,32 +95,33 @@ export function QueuePage() {
   const oldestQueued =
     overview.data?.summary.oldest_queued_age_seconds ?? summary.data?.oldest_queued_age_seconds;
   const config = overview.data?.config;
+  const rows = jobs.data?.data ?? [];
+  // The first job stays open beside the list until another is picked, so the aside is never empty.
+  const activeJob = filters.job ?? (jobs.isPlaceholderData ? undefined : rows[0]?.id);
 
   return (
-    <div className="flex h-full min-h-0">
-      <div className="flex min-w-0 flex-1 flex-col gap-6 overflow-y-auto px-6 pt-5 pb-10">
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div className="flex max-w-3xl flex-col gap-1">
-            <h1 className="text-[22px] font-semibold tracking-tight">Queue</h1>
-            <p className="text-[13px] text-fg-secondary">
-              Background runs accepted with <code className="font-mono">durable=True</code>. Jobs survive
-              restarts; workers claim them under a heartbeat lease.
-            </p>
-          </div>
-          <div className="flex items-center gap-2">
-            <QueueStorePill config={config} />
-            <Button
-              variant="icon"
-              size="32"
-              aria-label="Refresh"
-              onClick={() => {
-                void invalidateQueue(queryClient);
-              }}
-            >
-              <RefreshCw aria-hidden />
-            </Button>
-          </div>
-        </div>
+    <div className="flex h-full min-h-0 flex-col overflow-y-auto lg:flex-row lg:overflow-hidden">
+      <PageActions side="start">
+        <QueueStoreStatus config={config} />
+      </PageActions>
+      <PageActions>
+        <Button
+          variant="icon"
+          size="32"
+          aria-label="Refresh"
+          className="border border-border-subtle"
+          onClick={() => {
+            void invalidateQueue(queryClient);
+          }}
+        >
+          <RefreshCw aria-hidden />
+        </Button>
+      </PageActions>
+      <div className="flex min-w-0 flex-col gap-6 p-6 lg:flex-[3_1_560px] lg:overflow-y-auto">
+        <PageIntro title="Queue" infoLabel="About the queue">
+          Background runs accepted with <code className="font-mono">durable=True</code>. Jobs survive
+          restarts, and workers claim them under a heartbeat lease.
+        </PageIntro>
 
         {summary.isError ? (
           <ErrorState {...describeError(summary.error)} onRetry={() => void summary.refetch()} />
@@ -134,13 +142,14 @@ export function QueuePage() {
                 {overview.isError ? (
                   <ErrorState {...describeError(overview.error)} onRetry={() => void overview.refetch()} />
                 ) : overview.data ? (
-                  <Workers overview={overview.data} />
+                  <Workers instance={instance} overview={overview.data} queued={counts?.queued} />
                 ) : (
                   <LoadingRows rows={2} label="Loading workers" />
                 )}
                 <JobsSection
                   instance={instance}
                   filters={filters}
+                  activeJob={activeJob}
                   counts={counts}
                   oldestQueued={oldestQueued}
                   retention={configNumber(config, "retention_seconds")}
@@ -153,35 +162,27 @@ export function QueuePage() {
           </>
         )}
       </div>
-      {filters.job && allowed && !countsOnly && (
-        <JobDetail
-          key={filters.job}
-          instance={instance}
-          jobId={filters.job}
-          onClose={() => {
-            go({ job: undefined });
-          }}
-        />
+      {activeJob && allowed && !countsOnly && (
+        <JobDetail key={activeJob} instance={instance} jobId={activeJob} />
       )}
     </div>
   );
 }
 
-function QueueStorePill({ config }: { config: Record<string, unknown> | undefined }) {
+/** "Durable" (or the warning that it isn't) in the top bar; where jobs are stored sits behind its (i) button. */
+function QueueStoreStatus({ config }: { config: Record<string, unknown> | undefined }) {
   if (!config || typeof config.durable !== "boolean") return null;
-  const parts = [configText(config, "db"), configText(config, "table")].filter(Boolean);
+  const db = configText(config, "db");
+  const table = configText(config, "table");
+  const where = [db, table && `(table ${table})`].filter(Boolean).join(" ");
+  if (!config.durable)
+    return <span className="text-[13px] text-warning">Not durable: jobs are lost on restart</span>;
   return (
-    <span
-      className={cn(
-        "inline-flex h-7 items-center gap-1.5 rounded-full border px-2.5 text-[12px]",
-        config.durable ? "border-border text-fg-secondary" : "border-warning/40 text-warning",
-      )}
-    >
-      <span
-        aria-hidden
-        className={cn("size-1.5 rounded-full", config.durable ? "bg-accent" : "bg-warning")}
-      />
-      {config.durable ? ["Durable", ...parts].join(" · ") : "Not durable: jobs are lost on restart"}
+    <span className="flex items-center gap-1.5 text-[13px] text-fg-secondary">
+      Durable
+      <InfoTip label="Where jobs are stored">
+        Jobs are stored in {where || "the queue database"} and survive restarts.
+      </InfoTip>
     </span>
   );
 }
@@ -195,8 +196,10 @@ function CountsOnly({
 }) {
   return (
     <div className="flex flex-col gap-3">
-      <p className="font-mono text-[12px] text-fg-muted">
-        {JOB_STATUSES.map((status) => `${status} ${formatCount(counts?.[status] ?? 0)}`).join(" · ")}
+      <p className="text-[13px] text-fg-secondary tabular-nums">
+        {JOB_STATUSES.map((status) => `${TAB_LABEL[status]} ${formatCount(counts?.[status] ?? 0)}`).join(
+          " · ",
+        )}
       </p>
       <Callout tone="info" title="You see counts only">
         {explanation ??
@@ -215,21 +218,63 @@ function tabNote(
     case "all":
       return "Newest first";
     case "queued":
-      return typeof oldestQueued === "number" ? `oldest waiting ${formatAge(oldestQueued)}` : undefined;
+      return typeof oldestQueued === "number" ? `Oldest waiting ${formatAge(oldestQueued)}` : undefined;
     case "paused":
       return "Paused for human input; not retried as failures";
     case "failed":
       return "Requeue grants one more attempt with the same run_id";
     case "completed":
-      return retention ? `deleted after ${formatSeconds(retention)}` : undefined;
+      return retention ? `Deleted after ${formatSeconds(retention)}` : undefined;
     default:
       return undefined;
   }
 }
 
+/** Columns most people don't need while triaging; they're one click away in the column menu. */
+const OPTIONAL_COLUMNS = [
+  { id: "deployment", label: "Deployment" },
+  { id: "key", label: "Idempotency-Key" },
+] as const;
+type OptionalColumn = (typeof OPTIONAL_COLUMNS)[number]["id"];
+
+function ColumnToggle({
+  shown,
+  onChange,
+}: {
+  shown: readonly OptionalColumn[];
+  onChange: (next: OptionalColumn[]) => void;
+}) {
+  return (
+    <Popover>
+      <PopoverTrigger asChild>
+        <Button variant="outline" size="28" className="border-border-subtle">
+          <Columns3 aria-hidden />
+          Columns
+        </Button>
+      </PopoverTrigger>
+      <PopoverContent align="end" className="flex w-56 flex-col gap-2 p-3">
+        <fieldset className="flex flex-col gap-2">
+          <legend className="mb-1 text-[12px] font-medium text-fg-muted">Extra columns</legend>
+          {OPTIONAL_COLUMNS.map((column) => (
+            <Checkbox
+              key={column.id}
+              label={column.label}
+              checked={shown.includes(column.id)}
+              onCheckedChange={(checked) => {
+                onChange(checked === true ? [...shown, column.id] : shown.filter((id) => id !== column.id));
+              }}
+            />
+          ))}
+        </fieldset>
+      </PopoverContent>
+    </Popover>
+  );
+}
+
 function JobsSection({
   instance,
   filters,
+  activeJob,
   counts,
   oldestQueued,
   retention,
@@ -238,12 +283,14 @@ function JobsSection({
 }: {
   instance: string;
   filters: Filters;
+  activeJob: string | undefined;
   counts: Record<string, number> | undefined;
   oldestQueued: number | null | undefined;
   retention: number | undefined;
   jobs: ReturnType<typeof useQueueJobs>;
   go: (next: Partial<Filters>) => void;
 }) {
+  const [shown, setShown] = useState<OptionalColumn[]>([]);
   const rows = jobs.data?.data ?? [];
   const total = jobs.data?.total ?? null;
   const hasNext = total === null ? rows.length === PAGE_SIZE : filters.page * PAGE_SIZE < total;
@@ -253,7 +300,7 @@ function JobsSection({
   const columns: Column<QueueJobOut>[] = [
     {
       id: "run_id",
-      header: "run_id",
+      header: "Run ID",
       cell: (row) => (
         <Link
           to={`/i/${encoded}/queue`}
@@ -265,7 +312,7 @@ function JobsSection({
           onClick={(event) => {
             event.stopPropagation();
           }}
-          className="font-mono text-[12.5px] text-info hover:text-info-hover"
+          className="font-mono text-[12px] text-fg no-underline hover:underline"
         >
           {row.run_id}
         </Link>
@@ -274,65 +321,73 @@ function JobsSection({
     {
       id: "component",
       header: "Component",
-      cell: (row) => {
-        const kind = kindOf(row.component_type);
-        return (
-          <span className="flex items-center gap-1.5 whitespace-nowrap">
-            {kind && <EntitySquare kind={kind} />}
-            {kind ?? row.component_type ?? "run"} ·{" "}
-            <code className="font-mono text-[12.5px]">{row.component_id ?? "—"}</code>
-          </span>
-        );
-      },
+      cell: (row) => (
+        <span className="flex min-w-0 items-baseline gap-2">
+          <code className="truncate font-mono text-[12px]">{row.component_id ?? "—"}</code>
+          <KindLabel kind={kindOf(row.component_type) ?? row.component_type ?? "run"} className="shrink-0" />
+        </span>
+      ),
     },
     {
       id: "status",
       header: "Status",
       cell: (row) => (
-        <span className="flex flex-col items-start gap-1">
-          <StatusPill status={row.status} />
-          {row.detail && <span className="text-[11.5px] text-fg-muted">{row.detail}</span>}
+        <span className="flex flex-col items-start gap-0.5">
+          <JobStatusText status={row.status} quiet />
+          {row.detail && <span className="text-[12px] text-fg-muted">{row.detail}</span>}
         </span>
       ),
     },
     {
       id: "attempt",
       header: "Attempt",
+      align: "right",
       cell: (row) => (
-        <span className="whitespace-nowrap tabular-nums">
+        <span className="whitespace-nowrap text-fg-secondary">
           {row.attempt} of {row.max_attempts}
         </span>
       ),
     },
-    {
-      id: "deployment",
-      header: "Deployment",
-      cell: (row) => <code className="font-mono text-[12px] text-fg-secondary">{row.deployment ?? "—"}</code>,
-    },
+    ...(shown.includes("deployment")
+      ? [
+          {
+            id: "deployment",
+            header: "Deployment",
+            cell: (row: QueueJobOut) => (
+              <code className="font-mono text-[12px] text-fg-secondary">{row.deployment ?? "—"}</code>
+            ),
+          },
+        ]
+      : []),
     {
       id: "age",
       header: "Age",
+      align: "right",
       cell: (row) => {
         const seconds = secondsSince(row.created_at);
         return (
-          <span className="whitespace-nowrap text-fg-secondary tabular-nums">
+          <span className="whitespace-nowrap text-fg-secondary">
             {seconds === undefined ? "—" : formatAge(seconds)}
           </span>
         );
       },
     },
-    {
-      id: "key",
-      header: "Idempotency-Key",
-      cell: (row) => (
-        <span
-          title={row.idempotency_key ?? undefined}
-          className="block max-w-[180px] truncate font-mono text-[12px] text-fg-secondary"
-        >
-          {row.idempotency_key ?? "—"}
-        </span>
-      ),
-    },
+    ...(shown.includes("key")
+      ? [
+          {
+            id: "key",
+            header: "Idempotency-Key",
+            cell: (row: QueueJobOut) => (
+              <span
+                title={row.idempotency_key ?? undefined}
+                className="block max-w-[180px] truncate font-mono text-[12px] text-fg-secondary"
+              >
+                {row.idempotency_key ?? "—"}
+              </span>
+            ),
+          },
+        ]
+      : []),
   ];
 
   return (
@@ -340,41 +395,46 @@ function JobsSection({
       <h2 id="queue-jobs" className="sr-only">
         Jobs
       </h2>
-      <Tabs
-        value={filters.status}
-        onValueChange={(value) => {
-          go({ status: value as StatusTab, job: undefined, page: 1 });
-        }}
-      >
-        <TabsList panels={false}>
-          {(["all", ...JOB_STATUSES] as const).map((status) => {
-            const count = status === "all" ? undefined : counts?.[status];
-            return (
-              <TabsTrigger
-                key={status}
-                value={status}
-                {...(typeof count === "number" ? { count } : {})}
-                {...(TAB_TONE[status] && count ? { countTone: TAB_TONE[status] } : {})}
-              >
-                {TAB_LABEL[status]}
-              </TabsTrigger>
-            );
-          })}
-        </TabsList>
-      </Tabs>
+      <div className="flex flex-wrap items-center gap-3 border-b border-border-subtle">
+        <Tabs
+          className="min-w-0 flex-1"
+          value={filters.status}
+          onValueChange={(value) => {
+            // Leaving `job` out selects the new tab's first job once it loads.
+            go({ status: value as StatusTab, job: undefined, page: 1 });
+          }}
+        >
+          <TabsList panels={false} aria-label="Job status" className="flex-wrap border-b-0">
+            {(["all", ...JOB_STATUSES] as const).map((status) => {
+              const count = status === "all" ? undefined : counts?.[status];
+              return (
+                <TabsTrigger
+                  key={status}
+                  value={status}
+                  {...(typeof count === "number" ? { count } : {})}
+                  {...(TAB_TONE[status] && count ? { countTone: TAB_TONE[status] } : {})}
+                >
+                  {TAB_LABEL[status]}
+                </TabsTrigger>
+              );
+            })}
+          </TabsList>
+        </Tabs>
+        <ColumnToggle shown={shown} onChange={setShown} />
+      </div>
       {jobs.isError ? (
         <ErrorState {...describeError(jobs.error)} onRetry={() => void jobs.refetch()} />
       ) : jobs.isPending ? (
         <LoadingRows rows={5} label="Loading jobs" />
       ) : (
-        <div className="overflow-x-auto">
-          <div className="min-w-[820px]">
+        <div className="min-w-0 overflow-x-auto">
+          <div className={cn(shown.length ? "min-w-[820px]" : "min-w-[640px]")}>
             <DataTable
               label="Jobs"
               columns={columns}
               rows={rows}
               rowKey={(row) => row.id}
-              selectedKey={filters.job}
+              selectedKey={activeJob ?? ""}
               onRowClick={(row) => {
                 go({ job: row.id });
               }}
@@ -389,7 +449,12 @@ function JobsSection({
               }
               footer={
                 <>
-                  {note && <span className="mr-auto">{note}</span>}
+                  <span className="mr-auto flex flex-wrap items-center gap-x-3">
+                    {note && <span>{note}</span>}
+                    {filters.status === "paused" && (
+                      <Link to={`/i/${encoded}/approvals`}>Review approvals</Link>
+                    )}
+                  </span>
                   <Pager
                     summary={`Showing ${formatCount(rows.length)} of ${formatCount(total ?? rows.length)}`}
                     onPrevious={

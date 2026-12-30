@@ -403,6 +403,7 @@ __metadata:
   dependencies:
     "@agnostic/api": "workspace:*"
     "@agnostic/core": "workspace:*"
+    "@agnostic/editor": "workspace:*"
     "@agnostic/testing": "workspace:*"
     "@agnostic/ui": "workspace:*"
     "@tanstack/react-query": "npm:5.105.0"

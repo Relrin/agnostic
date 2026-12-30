@@ -1,5 +1,5 @@
 // Invitations: pending invitations with the access they carry (roles per instance, groups, when access ends), resend,
-// a new link to share, revoke; and the invite dialog (send the link by email, or only create it).
+// a new link to share, revoke after a confirm; and the invite dialog (send the link by email, or only create it).
 import {
   describeError,
   invitationsCreateInvitationMutation,
@@ -24,6 +24,7 @@ import {
   Button,
   Callout,
   CodeBlock,
+  DataTable,
   Dialog,
   DialogContent,
   DialogDescription,
@@ -41,9 +42,10 @@ import {
   SelectItem,
   SelectTrigger,
   SelectValue,
+  type Column,
 } from "@agnostic/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState, type SubmitEvent } from "react";
+import { useRef, useState, type SubmitEvent } from "react";
 
 import { ConfirmDialog } from "./confirm-dialog";
 import {
@@ -97,7 +99,7 @@ function IssuedLink({ issued, emailRequested }: { issued: IssuedInvitationOut; e
   );
 }
 
-/** "Operator on prod-agentos · via Billing ops · access ends 30 Nov". */
+/** "Operator on prod-agentos · joins Billing ops"; when access ends is shown on its own. */
 export function accessSummary(invitation: InvitationOut, directory: Directory): string {
   const parts = invitation.bindings.map((binding) => {
     const role = directory.allRoles.find((item) => item.id === binding.role_id)?.name ?? binding.role_id;
@@ -107,8 +109,12 @@ export function accessSummary(invitation: InvitationOut, directory: Directory): 
     (id) => directory.allGroups.find((group) => group.id === id)?.name ?? id,
   );
   if (groups.length > 0) parts.push(`joins ${groups.join(", ")}`);
-  if (invitation.access_ends_at) parts.push(`access ends ${formatDay(invitation.access_ends_at)}`);
   return parts.length > 0 ? parts.join(" · ") : "No access beyond the org role";
+}
+
+/** "In 6 days": the relative time as a sentence start. */
+function sentenceCase(text: string): string {
+  return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
 type DraftBinding = { key: number; instance: string; role: string };
@@ -376,6 +382,9 @@ export function InvitationsTab({ directory }: { directory: Directory }) {
   const refresh = () => refreshDirectory(client);
   const [issued, setIssued] = useState<{ value: IssuedInvitationOut; emailRequested: boolean } | null>(null);
   const [renewing, setRenewing] = useState<InvitationOut | null>(null);
+  const [revoking, setRevoking] = useState<InvitationOut | null>(null);
+  const container = useRef<HTMLDivElement>(null);
+  const revokeTrigger = useRef<HTMLElement | null>(null);
   const resend = useMutation({
     ...invitationsResendInvitationMutation(),
     onSuccess: (value) => {
@@ -391,72 +400,122 @@ export function InvitationsTab({ directory }: { directory: Directory }) {
       return refresh();
     },
   });
-  const revoke = useMutation({ ...invitationsRevokeInvitationMutation(), onSuccess: refresh });
-  if (invitations.isPending) return <LoadingRows rows={2} label="Loading invitations" />;
-  if (invitations.isError)
-    return <ErrorState {...describeError(invitations.error)} onRetry={() => void invitations.refetch()} />;
-  const pending = invitations.data.filter((invitation) => invitation.status === "pending");
-  if (pending.length === 0) {
-    return (
-      <EmptyState title="No pending invitations">
-        Invitations you send appear here until they're accepted.
-      </EmptyState>
-    );
-  }
+  const revoke = useMutation({
+    ...invitationsRevokeInvitationMutation(),
+    // The list refreshes before the confirm closes, so focus can move on from a row that's already gone.
+    onSuccess: async () => {
+      await refresh();
+      setRevoking(null);
+    },
+  });
+  const pending = (invitations.data ?? []).filter((invitation) => invitation.status === "pending");
   const error = resend.error ?? renew.error ?? revoke.error;
-  return (
-    <div className="flex flex-col gap-3">
-      <ul
-        aria-label="Invitations"
-        className="flex flex-col divide-y divide-divider-row rounded-card border border-border bg-surface"
-      >
-        {pending.map((invitation) => (
-          <li key={invitation.id} className="flex flex-wrap items-center gap-3 px-4 py-3">
-            <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-              <span className="text-[13.5px] font-medium">{invitation.email}</span>
-              <span className="text-[12px] text-fg-muted">
-                Invited by {memberName(directory.allMembers, invitation.invited_by)} · expires{" "}
-                {formatRelative(invitation.expires_at)} · {ORG_ROLE_LABELS[invitation.org_role]}
-              </span>
-              <span className="text-[12.5px] text-fg-secondary">{accessSummary(invitation, directory)}</span>
-            </div>
-            <PermissionGate scope="org:members:write">
+
+  const columns: Column<InvitationOut>[] = [
+    {
+      id: "email",
+      header: "Email",
+      cell: (invitation) => (
+        <div className="flex min-w-0 flex-col">
+          <span className="truncate font-medium">{invitation.email}</span>
+          <span className="text-[12px] text-fg-muted">
+            {ORG_ROLE_LABELS[invitation.org_role]} · invited by{" "}
+            {memberName(directory.allMembers, invitation.invited_by)}
+          </span>
+        </div>
+      ),
+    },
+    {
+      id: "access",
+      header: "Access",
+      cell: (invitation) => (
+        <span className="flex flex-wrap gap-x-3 text-fg-secondary">
+          <span>{accessSummary(invitation, directory)}</span>
+          {invitation.access_ends_at && (
+            <span className="text-fg-muted">Access ends {formatDay(invitation.access_ends_at)}</span>
+          )}
+        </span>
+      ),
+    },
+    {
+      id: "expires",
+      header: "Expires",
+      className: "whitespace-nowrap",
+      cell: (invitation) => (
+        <span className="text-fg-secondary" title={formatDate(invitation.expires_at)}>
+          {sentenceCase(formatRelative(invitation.expires_at))}
+        </span>
+      ),
+    },
+    {
+      id: "actions",
+      header: <span className="sr-only">Actions</span>,
+      align: "right",
+      cell: (invitation) => (
+        <PermissionGate scope="org:members:write">
+          <span className="flex justify-end gap-2">
+            <Button
+              size="32"
+              variant="outline"
+              disabled={renew.isPending}
+              onClick={() => {
+                setRenewing(invitation);
+              }}
+            >
+              Copy new link
+            </Button>
+            {canEmail && (
               <Button
-                size="30"
+                size="32"
                 variant="outline"
-                disabled={renew.isPending}
+                disabled={resend.isPending}
                 onClick={() => {
-                  setRenewing(invitation);
+                  resend.mutate({ path: { invitation_id: invitation.id } });
                 }}
               >
-                Copy new link
+                Resend
               </Button>
-              {canEmail && (
-                <Button
-                  size="30"
-                  variant="outline"
-                  disabled={resend.isPending}
-                  onClick={() => {
-                    resend.mutate({ path: { invitation_id: invitation.id } });
-                  }}
-                >
-                  Resend
-                </Button>
-              )}
-              <Button
-                size="30"
-                variant="destructive-text"
-                disabled={revoke.isPending}
-                onClick={() => {
-                  revoke.mutate({ path: { invitation_id: invitation.id } });
-                }}
-              >
-                Revoke
-              </Button>
-            </PermissionGate>
-          </li>
-        ))}
-      </ul>
+            )}
+            <Button
+              size="32"
+              variant="destructive-outline"
+              aria-label={`Revoke the invitation for ${invitation.email}`}
+              disabled={revoke.isPending}
+              onClick={(event) => {
+                revokeTrigger.current = event.currentTarget;
+                setRevoking(invitation);
+              }}
+            >
+              Revoke
+            </Button>
+          </span>
+        </PermissionGate>
+      ),
+    },
+  ];
+
+  return (
+    <div ref={container} className="flex flex-col gap-3">
+      {invitations.isPending ? (
+        <LoadingRows rows={2} label="Loading invitations" />
+      ) : invitations.isError ? (
+        <ErrorState {...describeError(invitations.error)} onRetry={() => void invitations.refetch()} />
+      ) : pending.length === 0 ? (
+        <EmptyState title="No pending invitations">
+          Invitations you send appear here until they're accepted.
+        </EmptyState>
+      ) : (
+        <div className="min-w-0 overflow-x-auto">
+          <div className="min-w-[720px]">
+            <DataTable
+              label="Pending invitations"
+              columns={columns}
+              rows={pending}
+              rowKey={(invitation) => invitation.id}
+            />
+          </div>
+        </div>
+      )}
       {issued && <IssuedLink issued={issued.value} emailRequested={issued.emailRequested} />}
       {error && <Callout tone="danger">{describeError(error).reason}</Callout>}
       <ConfirmDialog
@@ -473,6 +532,28 @@ export function InvitationsTab({ directory }: { directory: Directory }) {
       >
         The current link for {renewing?.email} stops working. No email is sent: you share the new link
         yourself.
+      </ConfirmDialog>
+      <ConfirmDialog
+        open={revoking !== null}
+        onOpenChange={(next) => {
+          if (!next) setRevoking(null);
+        }}
+        title={`Revoke the invitation for ${revoking?.email ?? "this person"}?`}
+        confirmLabel="Revoke invitation"
+        pending={revoke.isPending}
+        onConfirm={() => {
+          if (revoking) revoke.mutate({ path: { invitation_id: revoking.id } });
+        }}
+        onCloseAutoFocus={(event) => {
+          // After a revoke the row and its button are gone: go to the next invitation's first action instead.
+          if (revokeTrigger.current?.isConnected) return;
+          const next = container.current?.querySelector<HTMLElement>("button:not(:disabled)");
+          if (!next) return;
+          event.preventDefault();
+          next.focus();
+        }}
+      >
+        Their link stops working right away. You can invite them again later.
       </ConfirmDialog>
     </div>
   );

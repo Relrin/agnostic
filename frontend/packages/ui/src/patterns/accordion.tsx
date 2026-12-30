@@ -32,6 +32,8 @@ export type AccordionSectionProps = {
   id?: string;
   className?: string;
   contentClassName?: string;
+  /** "default": 42px headers; "lg": 44px headers with 16px padding, for edge-to-edge panes. */
+  size?: "default" | "lg";
   children: ReactNode;
 };
 
@@ -45,6 +47,7 @@ export function AccordionSection({
   id,
   className,
   contentClassName,
+  size = "default",
   children,
 }: AccordionSectionProps) {
   const generated = useId();
@@ -57,7 +60,12 @@ export function AccordionSection({
   };
   return (
     <section data-slot="accordion-section" data-state={open ? "open" : "closed"} className={className}>
-      <h3 className="relative flex h-[42px] items-center gap-2 px-3 text-[13px] font-medium text-fg hover:bg-surface-hover has-[button:focus-visible]:bg-surface-hover">
+      <h3
+        className={cn(
+          "relative flex items-center gap-2 font-medium text-fg hover:bg-surface-hover has-[button:focus-visible]:bg-surface-hover",
+          size === "lg" ? "h-11 px-4 text-[14px]" : "h-[42px] px-3 text-[13px]",
+        )}
+      >
         <button
           type="button"
           id={`${base}-header`}

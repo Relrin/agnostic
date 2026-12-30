@@ -1,7 +1,7 @@
-// Code sources: the repositories (and local folders) Studio syncs with on this instance. Left, the source cards with
-// their path mappings and sync policy, and the org's connections to git hosts; right, the selected source's changes:
-// incoming (repo → Studio drafts), outgoing (Studio → repo) with the commit composer, conflicts with both sides, and
-// pull requests.
+// Code sources: the repositories (and local folders) Studio syncs with on this instance. Left, the connected sources
+// with their path mappings and sync policy, and the org's connections to git hosts; right, the selected source's
+// changes: conflicts with both sides, incoming (repo → Studio drafts), outgoing (Studio → repo) with the commit
+// composer, and pull requests.
 import {
   describeError,
   sourcesChangeDiff,
@@ -25,7 +25,6 @@ import {
   Badge,
   Button,
   Callout,
-  Card,
   Checkbox,
   Dialog,
   DialogContent,
@@ -37,6 +36,7 @@ import {
   ErrorState,
   Input,
   LoadingRows,
+  PageActions,
   PageIntro,
   Select,
   SelectContent,
@@ -53,8 +53,8 @@ import {
 } from "@agnostic/ui";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link, useNavigate, useParams, useSearch } from "@tanstack/react-router";
-import { ArrowDown, ArrowUp, Folder, GitBranch, Plus, RefreshCw, TriangleAlert } from "lucide-react";
-import { useState } from "react";
+import { ChevronRight, Folder, GitBranch, Plus, RefreshCw, TriangleAlert } from "lucide-react";
+import { useState, type ReactNode } from "react";
 
 import { ConnectWizard, ScanReportDialog } from "./connect-wizard";
 import { ConnectionsCard } from "./connections";
@@ -68,15 +68,40 @@ import {
   useSources,
 } from "./sources-api";
 
-const CHIP_TONE = {
-  info: "border-info/40 text-info",
-  warning: "border-warning/40 text-warning",
-  danger: "border-danger/40 text-danger",
-  success: "border-accent/40 text-accent",
-  muted: "border-border-strong text-fg-muted",
+// Problems are chips; the rest of a source's state is plain text, so the list stays quiet when all is well.
+const CHIP_TEXT = {
+  info: "text-fg-secondary",
+  warning: "text-fg-secondary",
+  success: "text-fg-secondary",
+  muted: "text-fg-muted",
 } as const;
 
-function SourceCard({
+const LINK = "text-fg underline decoration-[rgb(236_237_239/0.32)] underline-offset-3 hover:text-white";
+
+/** A titled block on the page: an h2 at 14px with an optional action on the right. */
+function PlainSection({
+  title,
+  action,
+  children,
+  className,
+}: {
+  title: string;
+  action?: ReactNode;
+  children: ReactNode;
+  className?: string;
+}) {
+  return (
+    <section aria-label={title} className={cn("flex flex-col gap-3", className)}>
+      <div className="flex min-h-7 items-center justify-between gap-3">
+        <h2 className="text-[14px] font-medium">{title}</h2>
+        {action}
+      </div>
+      {children}
+    </section>
+  );
+}
+
+function SourceRow({
   source,
   selected,
   onSelect,
@@ -85,45 +110,50 @@ function SourceCard({
   selected: boolean;
   onSelect: () => void;
 }) {
+  const pulled =
+    source.head_sha && source.last_fetched_at
+      ? `Pulled ${formatRelative(source.last_fetched_at)} at ${sha7(source.head_sha)}.`
+      : "";
   return (
-    <li>
+    <li className="border-t border-border-subtle first:border-t-0">
       <button
         type="button"
         aria-pressed={selected}
         onClick={onSelect}
+        title={[source.auth, pulled].filter(Boolean).join(". ")}
         className={cn(
-          "flex w-full flex-col gap-2 rounded-card border bg-surface p-3 text-left",
-          selected ? "border-accent bg-canvas ring-3 ring-accent/12" : "border-border hover:bg-surface-hover",
+          "flex w-full cursor-pointer items-center gap-3 p-4 text-left",
+          selected ? "bg-track" : "hover:bg-[rgb(236_237_239/0.04)]",
         )}
       >
-        <span className="flex items-center gap-2.5">
-          <span aria-hidden className="grid size-[30px] place-items-center rounded-control bg-segment-active">
-            {source.provider === "local" ? <Folder className="size-4" /> : <GitBranch className="size-4" />}
+        {source.provider === "local" ? (
+          <Folder aria-hidden className="size-4 shrink-0 text-fg-muted" />
+        ) : (
+          <GitBranch aria-hidden className="size-4 shrink-0 text-fg-muted" />
+        )}
+        <span className="flex min-w-0 flex-1 flex-col gap-1">
+          <span className="text-[14px] font-medium">{source.provider_label}</span>
+          <span className="flex flex-wrap gap-x-3 font-mono text-[12px] text-fg-secondary">
+            <span className="truncate">{source.repo}</span>
+            {source.provider !== "local" && <span className="text-fg-muted">{source.branch}</span>}
           </span>
-          <span className="flex min-w-0 flex-col">
-            <span className="text-[13px] font-medium">{source.provider_label}</span>
-            <span className="truncate font-mono text-[11.5px] text-fg-secondary">
-              {source.provider === "local" ? source.repo : `${source.repo} · ${source.branch}`}
-            </span>
+          <span className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[12px]">
+            {chips(source).map((chip) =>
+              chip.tone === "danger" ? (
+                <Badge key={chip.label} tone="danger">
+                  {chip.label}
+                </Badge>
+              ) : (
+                <span key={chip.label} className={CHIP_TEXT[chip.tone]}>
+                  {chip.label}
+                </span>
+              ),
+            )}
           </span>
+          {source.status_detail && <span className="text-[12px] text-warning">{source.status_detail}</span>}
+          <span className="sr-only">{[source.auth, pulled].filter(Boolean).join(". ")}</span>
         </span>
-        <span className="flex flex-wrap gap-1.5">
-          {chips(source).map((chip) => (
-            <span
-              key={chip.label}
-              className={cn("rounded-[5px] border px-1.5 py-px font-mono text-[11px]", CHIP_TONE[chip.tone])}
-            >
-              {chip.label}
-            </span>
-          ))}
-        </span>
-        <span className="text-[12px] text-fg-muted">
-          {source.auth}
-          {source.head_sha && source.last_fetched_at
-            ? ` · pulled ${formatRelative(source.last_fetched_at)} at ${sha7(source.head_sha)}`
-            : ""}
-        </span>
-        {source.status_detail && <span className="text-[12px] text-warning">{source.status_detail}</span>}
+        <ChevronRight aria-hidden className="size-4 shrink-0 text-fg-muted" />
       </button>
     </li>
   );
@@ -198,7 +228,7 @@ function DisconnectSource({
   );
 }
 
-function PathMappingCard({
+function PathMappingSection({
   instance,
   source,
   canEdit,
@@ -228,37 +258,44 @@ function PathMappingCard({
   const rows =
     editing ?? source.mappings.map(({ glob, target_kind, writable }) => ({ glob, target_kind, writable }));
   return (
-    <Card
+    <PlainSection
       title="Path mapping"
       action={
         canEdit && !editing ? (
           <Button
-            variant="link"
+            variant="ghost"
             size="28"
             onClick={() => {
               setEditing(rows);
             }}
           >
-            Edit
+            Edit mapping
           </Button>
         ) : undefined
       }
     >
-      <ul aria-label="Path mappings" className="flex flex-col gap-1.5">
+      <ul aria-label="Path mappings" className="flex flex-col">
         {rows.map((mapping, index) => {
           const shown = source.mappings[index];
           const muted = mapping.target_kind === "registry" || mapping.target_kind === "ignored";
           if (!editing) {
             return (
-              <li key={`${mapping.glob}-${String(index)}`} className="flex items-center gap-2 text-[12.5px]">
-                <code className={cn("font-mono", mapping.target_kind === "ignored" && "text-fg-muted")}>
+              <li
+                key={`${mapping.glob}-${String(index)}`}
+                className="grid grid-cols-2 items-baseline gap-3 py-2 text-[13px]"
+              >
+                <code
+                  className={cn(
+                    "font-mono text-[12px]",
+                    mapping.target_kind === "ignored" && "text-fg-muted",
+                  )}
+                >
                   {mapping.glob}
                 </code>
-                <span className="flex-1 border-b border-dotted border-border" aria-hidden />
-                <span className={cn(muted ? "text-fg-muted" : "text-fg-secondary")}>
+                <span className={cn(muted ? "text-fg-muted" : "text-fg")}>
                   {TARGET_LABEL[mapping.target_kind]}
                   {mapping.target_kind === "registry"
-                    ? " · read-only"
+                    ? " (read-only)"
                     : mapping.target_kind !== "ignored" && shown?.count !== null && shown?.count !== undefined
                       ? ` · ${String(shown.count)}`
                       : ""}
@@ -347,7 +384,7 @@ function PathMappingCard({
           </Button>
         </div>
       )}
-    </Card>
+    </PlainSection>
   );
 }
 
@@ -367,10 +404,10 @@ function RadioGroup<T extends string>({
   onChange: (value: T) => void;
 }) {
   return (
-    <fieldset className="flex flex-col gap-1.5">
-      <legend className="mb-1 text-[12.5px] font-medium text-fg-secondary">{legend}</legend>
+    <fieldset className="flex flex-col gap-2">
+      <legend className="pb-2 text-[12px] text-fg-secondary">{legend}</legend>
       {options.map((option) => (
-        <label key={option.value} className="flex items-center gap-2 text-[12.5px]">
+        <label key={option.value} className="flex cursor-pointer items-center gap-2 text-[13px]">
           <input
             type="radio"
             name={name}
@@ -388,7 +425,7 @@ function RadioGroup<T extends string>({
   );
 }
 
-function SyncPolicyCard({
+function SyncPolicySection({
   instance,
   source,
   canEdit,
@@ -420,7 +457,7 @@ function SyncPolicyCard({
   const disabled = !canEdit || save.isPending;
   const local = source.provider === "local";
   return (
-    <Card title="Sync policy">
+    <PlainSection title="Sync policy">
       <RadioGroup
         legend="Pull from repo"
         name={`pull-${source.id}`}
@@ -460,16 +497,19 @@ function SyncPolicyCard({
         />
       )}
       {!local && (
-        <p className="font-mono text-[11.5px] text-fg-muted">{`Branches ${policy.branch_template ?? ""} · commits “${policy.commit_template ?? ""}”`}</p>
+        <p className="text-[12px] text-fg-muted">
+          Branches <code className="font-mono">{policy.branch_template ?? ""}</code>, commits{" "}
+          <code className="font-mono">{`“${policy.commit_template ?? ""}”`}</code>
+        </p>
       )}
-    </Card>
+    </PlainSection>
   );
 }
 
 function Stats({ change }: { change: ChangeOut }) {
   return (
-    <span className="font-mono text-[11.5px]">
-      <span className="text-accent">{`+${String(change.additions)}`}</span>{" "}
+    <span className="inline-flex gap-2 text-[12px] tabular-nums">
+      <span className="text-success">{`+${String(change.additions)}`}</span>
       <span className="text-danger">{`−${String(change.deletions)}`}</span>
     </span>
   );
@@ -537,16 +577,7 @@ function IncomingSection({
 }) {
   const refresh = useRefresh();
   const [diff, setDiff] = useState<ChangeOut | undefined>(undefined);
-  const include = useMutation({
-    mutationFn: async ({ change, included }: { change: ChangeOut; included: boolean }) =>
-      sourcesIncludeChange({
-        path: { instance, source_id: source.id, change_id: change.id },
-        body: { included },
-        throwOnError: true,
-      }),
-    onSuccess: refresh,
-    onError: (error) => toast.error(describeError(error).reason),
-  });
+  const include = useInclude(instance, source.id);
   const pullable = changes.filter(
     (change) =>
       change.included &&
@@ -586,34 +617,30 @@ function IncomingSection({
     onError: (error) => toast.error(describeError(error).reason),
   });
   return (
-    <section aria-label="Incoming" className="flex flex-col gap-2">
-      <header className="flex items-center gap-2">
-        <h3 className="text-[13px] font-semibold">↓ Incoming</h3>
-        <span className="text-[12px] text-fg-muted">repo → Studio drafts</span>
-        <span className="flex-1" />
+    <section aria-label="Incoming" className="flex flex-col border-b border-border-subtle">
+      <header className="flex items-center justify-between gap-3 px-4 pt-4 pb-2">
+        <h3 className="text-[14px] font-medium">Incoming</h3>
         {canWrite && (
           <Button
             variant="primary"
-            size="28"
+            size="32"
             disabled={pullable.length === 0 || pull.isPending}
             onClick={() => {
               pull.mutate();
             }}
           >
-            <ArrowDown aria-hidden />
             {pullLabel}
           </Button>
         )}
       </header>
       {changes.length === 0 ? (
-        <p className="text-[12.5px] text-fg-muted">Nothing new in the repository since the last pull.</p>
+        <p className="px-4 pb-4 text-[13px] text-fg-muted">
+          Nothing new in the repository since the last pull.
+        </p>
       ) : (
-        <ul className="flex flex-col gap-2">
+        <ul className="flex flex-col pb-2">
           {changes.map((change) => (
-            <li
-              key={change.id}
-              className="flex gap-3 rounded-[9px] border border-border-subtle bg-canvas px-3 py-2.5"
-            >
+            <li key={change.id} className="flex items-start gap-3 px-4 py-3 hover:bg-[rgb(236_237_239/0.04)]">
               <Checkbox
                 aria-label={`Include ${change.path}`}
                 checked={change.included}
@@ -621,19 +648,32 @@ function IncomingSection({
                 onCheckedChange={(checked) => {
                   include.mutate({ change, included: checked === true });
                 }}
+                className="mt-0.5"
               />
-              <div className="flex min-w-0 flex-1 flex-col gap-0.5 text-[12.5px]">
+              <div className="flex min-w-0 flex-1 flex-col gap-1 text-[12px]">
                 <span className="flex flex-wrap items-center gap-2">
-                  <code className="font-mono">{change.path}</code>
+                  <button
+                    type="button"
+                    title="View diff"
+                    className="cursor-pointer font-mono text-[13px] text-fg hover:underline"
+                    onClick={() => {
+                      setDiff(change);
+                    }}
+                  >
+                    {change.path}
+                    <span className="sr-only">: view diff</span>
+                  </button>
                   <Stats change={change} />
                 </span>
-                <span className="text-fg-secondary">
-                  <code className="font-mono">{sha7(change.commit_sha)}</code>
-                  {change.message ? ` “${change.message}”` : ""}
-                  {change.author_name ? ` · ${change.author_name}` : ""}
-                  {change.committed_at ? `, ${formatRelative(change.committed_at)}` : ""}
+                <span className="flex flex-wrap gap-x-3">
+                  {change.message && <span className="text-fg-secondary">{change.message}</span>}
+                  <span className="text-fg-muted">
+                    <code className="font-mono">{sha7(change.commit_sha)}</code>
+                    {change.author_name ? ` · ${change.author_name}` : ""}
+                    {change.committed_at ? `, ${formatRelative(change.committed_at)}` : ""}
+                  </span>
                 </span>
-                <span className={change.outcome.action === "conflict" ? "text-danger" : "text-fg"}>
+                <span className={change.outcome.action === "conflict" ? "text-danger" : "text-fg-muted"}>
                   {change.outcome_sentence}
                 </span>
                 {change.diagnostics
@@ -645,15 +685,7 @@ function IncomingSection({
                     </span>
                   ))}
               </div>
-              <Button
-                variant="link"
-                size="28"
-                onClick={() => {
-                  setDiff(change);
-                }}
-              >
-                Diff
-              </Button>
+              <ChevronRight aria-hidden className="mt-0.5 size-4 shrink-0 text-fg-muted" />
             </li>
           ))}
         </ul>
@@ -672,6 +704,21 @@ function IncomingSection({
   );
 }
 
+/** Include or leave out one change, incoming or outgoing. */
+function useInclude(instance: string, sourceId: string) {
+  const refresh = useRefresh();
+  return useMutation({
+    mutationFn: async ({ change, included }: { change: ChangeOut; included: boolean }) =>
+      sourcesIncludeChange({
+        path: { instance, source_id: sourceId, change_id: change.id },
+        body: { included },
+        throwOnError: true,
+      }),
+    onSuccess: refresh,
+    onError: (error) => toast.error(describeError(error).reason),
+  });
+}
+
 function OutgoingSection({
   instance,
   source,
@@ -684,6 +731,7 @@ function OutgoingSection({
   canWrite: boolean;
 }) {
   const refresh = useRefresh();
+  const include = useInclude(instance, source.id);
   const scoped = `/i/${encodeURIComponent(instance)}`;
   const look = useMutation({
     mutationFn: async () =>
@@ -692,12 +740,13 @@ function OutgoingSection({
     onError: (error) => toast.error(describeError(error).reason),
   });
   const writable = source.policy.publish_mode !== "no_write_back" || source.provider === "local";
+  const committable = changes.filter(
+    (change) => change.status === "pending" && change.outcome.action !== "blocked",
+  );
   return (
-    <section aria-label="Outgoing" className="flex flex-col gap-2">
-      <header className="flex items-center gap-2">
-        <h3 className="text-[13px] font-semibold">↑ Outgoing</h3>
-        <span className="text-[12px] text-fg-muted">Studio drafts → repo</span>
-        <span className="flex-1" />
+    <section aria-label="Outgoing" className="flex flex-col">
+      <header className="flex items-center justify-between gap-3 px-4 pt-4 pb-2">
+        <h3 className="text-[14px] font-medium">Outgoing</h3>
         {canWrite && writable && (
           <Button
             variant="ghost"
@@ -713,54 +762,72 @@ function OutgoingSection({
         )}
       </header>
       {changes.length === 0 ? (
-        <p className="text-[12.5px] text-fg-muted">
+        <p className="px-4 pb-4 text-[13px] text-fg-muted">
           {writable ? "The repository says what Studio has." : "This source doesn't write back."}
         </p>
       ) : (
         <>
-          <ul className="flex flex-col gap-2">
-            {changes.map((change) => (
-              <li
-                key={change.id}
-                className="flex gap-3 rounded-[9px] border border-border-subtle bg-canvas px-3 py-2.5"
-              >
-                <div className="flex min-w-0 flex-1 flex-col gap-0.5 text-[12.5px]">
-                  <span className="flex flex-wrap items-center gap-2">
-                    <code className="font-mono">{change.path}</code>
-                    <Stats change={change} />
-                    {change.status === "committing" && <Badge tone="muted">committing…</Badge>}
-                  </span>
-                  <span className="text-fg-secondary">
-                    {`Draft v${String(change.draft_version ?? "")}${change.author_name ? ` by ${change.author_name}` : ""} · ${change.summary ?? ""}`}
-                  </span>
-                  {change.outcome.action === "blocked" && (
-                    <span className="text-warning">
-                      Changed in the repository too: pull the incoming change first.
+          <ul className="flex flex-col">
+            {changes.map((change) => {
+              const canInclude =
+                canWrite && writable && change.status === "pending" && change.outcome.action !== "blocked";
+              return (
+                <li
+                  key={change.id}
+                  className="flex items-start gap-3 px-4 py-3 hover:bg-[rgb(236_237_239/0.04)]"
+                >
+                  {canWrite && writable && (
+                    <Checkbox
+                      aria-label={`Include ${change.path}`}
+                      checked={change.included && canInclude}
+                      disabled={!canInclude || include.isPending}
+                      onCheckedChange={(checked) => {
+                        include.mutate({ change, included: checked === true });
+                      }}
+                      className="mt-0.5"
+                    />
+                  )}
+                  <div className="flex min-w-0 flex-1 flex-col gap-1 text-[12px]">
+                    <span className="flex flex-wrap items-center gap-2">
+                      <Link
+                        to={`${scoped}/studio/${change.component_kind ?? "agent"}s/${change.component_id ?? ""}`}
+                        className="font-mono text-[13px] text-fg hover:underline"
+                      >
+                        {change.path}
+                      </Link>
+                      <Stats change={change} />
+                      {change.status === "committing" && <Badge tone="muted">Committing…</Badge>}
                     </span>
-                  )}
-                  {change.status === "pending" && typeof change.outcome.commit_error === "string" && (
-                    <span className="text-danger">{`The last commit didn't go through: ${change.outcome.commit_error}`}</span>
-                  )}
-                </div>
-                <Button asChild variant="link" size="28">
-                  <Link
-                    to={`${scoped}/studio/${change.component_kind ?? "agent"}s/${change.component_id ?? ""}`}
-                  >
-                    Open
-                  </Link>
-                </Button>
-              </li>
-            ))}
+                    <span className="flex flex-wrap gap-x-3">
+                      {change.summary && <span className="text-fg-secondary">{change.summary}</span>}
+                      <span className="text-fg-muted">
+                        {`Draft v${String(change.draft_version ?? "")}${change.author_name ? ` by ${change.author_name}` : ""}`}
+                      </span>
+                    </span>
+                    {change.outcome.action === "blocked" && (
+                      <span className="text-warning">
+                        Changed in the repository too: pull the incoming change first.
+                      </span>
+                    )}
+                    {change.status === "pending" && typeof change.outcome.commit_error === "string" && (
+                      <span className="text-danger">{`The last commit didn't go through: ${change.outcome.commit_error}`}</span>
+                    )}
+                  </div>
+                  <ChevronRight aria-hidden className="mt-0.5 size-4 shrink-0 text-fg-muted" />
+                </li>
+              );
+            })}
           </ul>
           {canWrite && (
-            <CommitComposer
-              instance={instance}
-              sourceId={source.id}
-              changes={changes.filter(
-                (change) => change.status === "pending" && change.outcome.action !== "blocked",
-              )}
-              onCommitted={refresh}
-            />
+            // Lined up with the file paths above, past the checkbox column.
+            <div className="px-4 pt-2 pb-4 sm:pl-[43px]">
+              <CommitComposer
+                instance={instance}
+                sourceId={source.id}
+                changes={committable}
+                onCommitted={refresh}
+              />
+            </div>
           )}
         </>
       )}
@@ -768,7 +835,13 @@ function OutgoingSection({
   );
 }
 
-function ConflictCard({
+function sideLabel(label: "Repo" | "Studio", reference: string | null | undefined): string {
+  if (!reference) return "";
+  // The repository side is a commit; the Studio side names its draft ("draft v6").
+  return label === "Repo" ? `Commit ${reference}` : reference.charAt(0).toUpperCase() + reference.slice(1);
+}
+
+function ConflictItem({
   instance,
   sourceId,
   conflict,
@@ -796,62 +869,64 @@ function ConflictCard({
     onError: (error) => toast.error(describeError(error).reason),
   });
   return (
-    <article
-      aria-label={`Conflict on ${conflict.field_path}`}
-      className="flex flex-col gap-2.5 rounded-card border border-danger/35 bg-danger/[0.04] p-3"
-    >
-      <p className="text-[12.5px]">
-        <code className="font-mono">{conflict.path}</code>{" "}
-        <code className="rounded-[4px] bg-surface-hover px-1 font-mono">{conflict.field_path}</code>
+    <article aria-label={`Conflict on ${conflict.field_path}`} className="flex flex-col gap-3">
+      <p className="flex flex-wrap items-center gap-3">
+        <code className="font-mono text-[13px]">{conflict.path}</code>
+        <code className="font-mono text-[12px] text-fg-secondary">{conflict.field_path}</code>
       </p>
-      <div className="grid grid-cols-[repeat(auto-fit,minmax(220px,1fr))] gap-2">
+      <div className="grid grid-cols-[repeat(auto-fit,minmax(min(220px,100%),1fr))] gap-2">
         {(
           [
             ["Repo", conflict.repo],
             ["Studio", conflict.studio],
           ] as const
         ).map(([label, side]) => (
-          <div
-            key={label}
-            className="flex flex-col gap-1 rounded-control border border-border-subtle bg-inset p-2.5"
-          >
-            <span className="font-mono text-[11px] text-fg-muted">
-              {`${label} · ${side.reference ?? ""} · ${side.author ?? "unknown"}`}
+          <div key={label} className="flex flex-col gap-1 rounded-button bg-inset p-3">
+            <span className="flex flex-wrap gap-2 text-[12px] text-fg-muted">
+              <span className="font-medium text-fg">{label}</span>
+              <span>
+                {sideLabel(label, side.reference)}
+                {` by ${side.author ?? "someone unknown"}`}
+              </span>
             </span>
-            <span className="font-mono text-[12.5px]">{conflictValue(side.value, side.present)}</span>
+            <code className="font-mono text-[12px] text-[var(--syntax-string)]">
+              {conflictValue(side.value, side.present)}
+            </code>
           </div>
         ))}
       </div>
       {canWrite && (
         <div className="flex flex-wrap gap-2">
-          <Button variant="outline" size="28" onClick={onMerge}>
+          <Button variant="secondary" size="32" onClick={onMerge}>
             Merge in editor
           </Button>
           <Button
             variant="outline"
-            size="28"
+            size="32"
             disabled={resolve.isPending}
             onClick={() => {
               resolve.mutate("keep_studio");
             }}
           >
-            Keep Studio
+            Keep Studio version
           </Button>
           <Button
             variant="outline"
-            size="28"
+            size="32"
             disabled={resolve.isPending}
             onClick={() => {
               resolve.mutate("keep_repo");
             }}
           >
-            Keep repo
+            Keep repo version
           </Button>
         </div>
       )}
     </article>
   );
 }
+
+const PULL_TONE = { merged: "success", open: "info" } as const;
 
 function ChangesPanel({
   instance,
@@ -878,79 +953,90 @@ function ChangesPanel({
     onError: (error) => toast.error(describeError(error).reason),
   });
   const data = changes.data;
+  const compared = data
+    ? `Studio compared with ${data.remote.ref}${data.remote.head_sha ? ` at ${sha7(data.remote.head_sha)}` : ""}`
+    : undefined;
   return (
-    <Card
-      title="Changes"
-      meta={
-        data ? (
-          <span className="font-mono text-[11.5px] text-fg-muted">
-            {`Studio ⇄ ${data.remote.ref}`}
-            {data.remote.head_sha ? ` @ ${sha7(data.remote.head_sha)}` : ""}
-            {data.remote.fetched_at ? ` · fetched ${formatRelative(data.remote.fetched_at)}` : ""}
-          </span>
-        ) : undefined
-      }
-      action={
-        canWrite ? (
-          <Button
-            variant="outline"
-            size="28"
-            disabled={fetchNow.isPending}
-            onClick={() => {
-              fetchNow.mutate();
-            }}
-          >
-            <RefreshCw aria-hidden />
-            Fetch
-          </Button>
-        ) : undefined
-      }
+    <section
+      aria-labelledby="source-changes"
+      className="flex min-w-0 flex-[2_1_520px] flex-col rounded-card border border-border-subtle bg-surface"
     >
-      {changes.isPending ? (
-        <LoadingRows rows={4} label="Loading the changes" />
-      ) : changes.isError || !data ? (
-        <ErrorState {...describeError(changes.error)} onRetry={() => void changes.refetch()} />
-      ) : (
-        <div className="flex flex-col gap-5">
-          {source.status === "ready" && (
-            <Callout
-              tone="info"
-              title="Not syncing yet"
-              action={
-                canConfigure ? (
-                  <Button
-                    variant="outline"
-                    size="28"
-                    onClick={() => {
-                      setReviewing(true);
-                    }}
-                  >
-                    Review the scan
-                  </Button>
-                ) : undefined
-              }
+      <header className="flex flex-wrap items-center justify-between gap-3 border-b border-border-subtle px-4 py-3">
+        <h2 id="source-changes" className="text-[14px] font-medium">
+          Changes
+        </h2>
+        <div className="flex items-center gap-3">
+          {data && (
+            <span className="text-[12px] text-fg-muted" title={compared}>
+              {data.remote.fetched_at
+                ? `Fetched ${formatRelative(data.remote.fetched_at)}`
+                : "Not fetched yet"}
+              <span className="sr-only">{`. ${compared ?? ""}`}</span>
+            </span>
+          )}
+          {canWrite && (
+            <Button
+              variant="outline"
+              size="32"
+              disabled={fetchNow.isPending}
+              onClick={() => {
+                fetchNow.mutate();
+              }}
             >
-              Finish connecting the source: review the scan, bind its files and start syncing.
-            </Callout>
+              <RefreshCw aria-hidden />
+              Fetch
+            </Button>
+          )}
+        </div>
+      </header>
+      {changes.isPending ? (
+        <div className="p-4">
+          <LoadingRows rows={4} label="Loading the changes" />
+        </div>
+      ) : changes.isError || !data ? (
+        <div className="p-4">
+          <ErrorState {...describeError(changes.error)} onRetry={() => void changes.refetch()} />
+        </div>
+      ) : (
+        <div className="flex flex-col">
+          {source.status === "ready" && (
+            <div className="border-b border-border-subtle p-4">
+              <Callout
+                tone="info"
+                title="Not syncing yet"
+                action={
+                  canConfigure ? (
+                    <Button
+                      variant="outline"
+                      size="28"
+                      onClick={() => {
+                        setReviewing(true);
+                      }}
+                    >
+                      Review the scan
+                    </Button>
+                  ) : undefined
+                }
+              >
+                Finish connecting the source: review the scan, bind its files and start syncing.
+              </Callout>
+            </div>
           )}
           {(source.status === "scanning" || source.status === "setup") && (
-            <Callout tone="info" title="Not syncing yet">
-              Studio is reading the source; its scan report shows up here when it is done.
-            </Callout>
+            <div className="border-b border-border-subtle p-4">
+              <Callout tone="info" title="Not syncing yet">
+                Studio is reading the source; its scan report shows up here when it is done.
+              </Callout>
+            </div>
           )}
-          <IncomingSection instance={instance} source={source} changes={data.incoming} canWrite={canWrite} />
-          <OutgoingSection instance={instance} source={source} changes={data.outgoing} canWrite={canWrite} />
           {data.conflicts.length > 0 && (
-            <section aria-label="Conflicts" className="flex flex-col gap-2">
-              <header className="flex items-center gap-2">
-                <h3 className="flex items-center gap-1.5 text-[13px] font-semibold">
-                  <TriangleAlert aria-hidden className="size-3.5 text-danger" />
-                  Conflict
-                </h3>
-                <span className="text-[12px] text-fg-muted">changed in both places</span>
-              </header>
+            <section aria-label="Conflicts" className="flex flex-col gap-3 border-b border-border-subtle p-4">
+              <h3 className="flex items-center gap-2 text-[14px] font-medium">
+                <TriangleAlert aria-hidden className="size-4 text-danger" />
+                {data.conflicts.length === 1 ? "Conflict" : `${String(data.conflicts.length)} conflicts`}
+              </h3>
               {data.conflicts.map((conflict) => (
-                <ConflictCard
+                <ConflictItem
                   key={conflict.id}
                   instance={instance}
                   sourceId={source.id}
@@ -963,26 +1049,36 @@ function ChangesPanel({
               ))}
             </section>
           )}
+          <IncomingSection instance={instance} source={source} changes={data.incoming} canWrite={canWrite} />
+          <OutgoingSection instance={instance} source={source} changes={data.outgoing} canWrite={canWrite} />
           {data.pull_requests.length > 0 && (
-            <section aria-label="Pull requests" className="flex flex-col gap-1.5">
-              <h3 className="text-[13px] font-semibold">Pull requests</h3>
+            <section
+              aria-label="Pull requests"
+              className="flex flex-col gap-2 border-t border-border-subtle p-4"
+            >
+              <h3 className="text-[14px] font-medium">Pull requests</h3>
               {data.pull_requests.map((pull) => (
                 <a
                   key={pull.id}
                   href={pull.url}
                   target="_blank"
                   rel="noreferrer"
-                  className="flex flex-wrap items-center gap-2 text-[12.5px] hover:text-fg"
+                  className="flex flex-wrap items-center gap-2 text-[13px]"
                 >
-                  <ArrowUp aria-hidden className="size-3.5 text-fg-muted" />
-                  <span className="font-mono">{`#${String(pull.number)} ${pull.branch}`}</span>
-                  <Badge
-                    tone={pull.status === "merged" ? "success" : pull.status === "open" ? "info" : "muted"}
-                  >
-                    {pull.status}
-                  </Badge>
+                  <span
+                    className={cn("font-mono text-[12px]", LINK)}
+                  >{`#${String(pull.number)} ${pull.branch}`}</span>
+                  {pull.status === "merged" || pull.status === "open" ? (
+                    <Badge tone={PULL_TONE[pull.status]}>
+                      {pull.status === "merged" ? "Merged" : "Open"}
+                    </Badge>
+                  ) : (
+                    <span className="text-[12px] text-fg-muted">
+                      {pull.status.charAt(0).toUpperCase() + pull.status.slice(1)}
+                    </span>
+                  )}
                   {pull.status === "open" && pull.review_requirement && (
-                    <span className="text-fg-muted">{pull.review_requirement}</span>
+                    <span className="text-[12px] text-fg-muted">{pull.review_requirement}</span>
                   )}
                 </a>
               ))}
@@ -1011,7 +1107,7 @@ function ChangesPanel({
           onResolved={refresh}
         />
       )}
-    </Card>
+    </section>
   );
 }
 
@@ -1034,6 +1130,9 @@ export function SourcesPage() {
   const select = (id: string) => {
     void navigate({ to: ".", search: { source: id }, replace: true });
   };
+  const connect = () => {
+    setConnecting(true);
+  };
 
   let body;
   if (sources.isPending) {
@@ -1046,12 +1145,7 @@ export function SourcesPage() {
         title="No code sources yet"
         action={
           canConfigure ? (
-            <Button
-              variant="primary"
-              onClick={() => {
-                setConnecting(true);
-              }}
-            >
+            <Button variant="primary" onClick={connect}>
               <Plus aria-hidden />
               Connect source
             </Button>
@@ -1059,14 +1153,14 @@ export function SourcesPage() {
         }
       >
         Connect a GitHub, GitLab, Gitea or Forgejo repository (or a local folder on a development instance) to
-        edit the same agents, teams and workflows in Studio and in code.
+        edit the same agents, agent teams and workflows in Studio and in code.
       </EmptyState>
     );
     if (canConfigure) {
       body = (
         <div className="flex flex-col gap-4">
           {body}
-          <div className="max-w-[380px]">
+          <div className="max-w-[460px]">
             <ConnectionsCard canEdit={canConfigure} canDelete={canDelete} />
           </div>
         </div>
@@ -1074,11 +1168,14 @@ export function SourcesPage() {
     }
   } else {
     body = (
-      <div className="grid gap-4 lg:grid-cols-[minmax(300px,380px)_1fr]">
-        <div className="flex flex-col gap-4">
-          <ul aria-label="Connected sources" className="flex flex-col gap-2">
+      <div className="flex flex-wrap items-start gap-6">
+        <div className="flex max-w-[460px] min-w-0 flex-[1_1_360px] flex-col gap-6">
+          <ul
+            aria-label="Connected sources"
+            className="flex flex-col overflow-hidden rounded-card border border-border-subtle"
+          >
             {list.map((source) => (
-              <SourceCard
+              <SourceRow
                 key={source.id}
                 source={source}
                 selected={source.id === selected.id}
@@ -1088,6 +1185,8 @@ export function SourcesPage() {
               />
             ))}
           </ul>
+          <PathMappingSection instance={instance} source={selected} canEdit={canConfigure} />
+          <SyncPolicySection instance={instance} source={selected} canEdit={canConfigure} />
           {canDelete && (
             <DisconnectSource
               instance={instance}
@@ -1097,8 +1196,6 @@ export function SourcesPage() {
               }}
             />
           )}
-          <PathMappingCard instance={instance} source={selected} canEdit={canConfigure} />
-          <SyncPolicyCard instance={instance} source={selected} canEdit={canConfigure} />
           {canConfigure && <ConnectionsCard canEdit={canConfigure} canDelete={canDelete} />}
         </div>
         <ChangesPanel instance={instance} source={selected} canWrite={canWrite} canConfigure={canConfigure} />
@@ -1108,27 +1205,19 @@ export function SourcesPage() {
 
   return (
     <div className="flex h-full min-h-0 flex-col overflow-y-auto">
-      <div className="flex flex-col gap-4 px-6 pt-5 pb-8">
-        <PageIntro
-          title="Code sources"
-          actions={
-            canConfigure ? (
-              <Button
-                variant="primary"
-                size="32"
-                onClick={() => {
-                  setConnecting(true);
-                }}
-              >
-                <Plus aria-hidden />
-                Connect source
-              </Button>
-            ) : undefined
-          }
-        >
-          Studio and your repositories edit the same agents, teams and workflows. Nothing moves until someone
-          pulls or commits, and pulled changes always arrive as drafts.
+      <div className="flex w-full max-w-[1320px] flex-col gap-6 p-6">
+        <PageIntro title="Code sources">
+          Studio and your repositories edit the same agents, agent teams and workflows. Nothing moves until
+          someone pulls or commits, and pulled changes always arrive as drafts.
         </PageIntro>
+        {canConfigure && selected && (
+          <PageActions>
+            <Button variant="outline" size="32" onClick={connect}>
+              <Plus aria-hidden />
+              Connect source
+            </Button>
+          </PageActions>
+        )}
         {body}
       </div>
       {connecting && (

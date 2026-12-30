@@ -1,5 +1,5 @@
-// Service accounts against a stubbed control plane: Dana opens zendesk-bridge and rotates its gateway token, then
-// creates airflow-nightly with a privileged scope, confirms it and copies the token shown once.
+// Service accounts against a stubbed control plane: the first account is docked by default; Dana rotates its gateway
+// token, then creates airflow-nightly in the docked form with a privileged scope, confirms it and sees the token once.
 import { expect, test, type Page, type Route } from "@playwright/test";
 
 import { instances, stubApi } from "./stubs";
@@ -262,14 +262,16 @@ test("service accounts: rotate a gateway token, then create an account with a pr
 
   await expect(page.getByRole("heading", { name: "Service accounts", level: 1 })).toBeVisible();
   const table = page.getByRole("table", { name: "Service accounts" });
-  await expect(table.getByText("sa:zendesk-bridge")).toBeVisible();
   await expect(table.getByText("No expiry")).toBeVisible();
+  await expect(table.getByRole("columnheader", { name: "Created by" })).toHaveCount(0);
+  // The only account is selected without a click.
+  const aside = page.getByRole("complementary", { name: "zendesk-bridge details" });
+  await expect(aside.getByRole("heading", { name: "zendesk-bridge" })).toBeVisible();
   await table.getByRole("button", { name: "zendesk-bridge" }).click();
 
   await expect(page).toHaveURL(/account=zendesk-bridge/);
-  const aside = page.getByRole("complementary", { name: "Service account details" });
-  await expect(aside.getByRole("listitem", { name: "Token agno_pat_7Hq2" })).toContainText("ACTIVE");
-  await expect(aside.getByRole("listitem", { name: "Token agno_pat_3Lw9" })).toContainText("REVOKED");
+  await expect(aside.getByRole("listitem", { name: "Token agno_pat_7Hq2" })).toContainText("Active");
+  await expect(aside.getByRole("listitem", { name: "Token agno_pat_3Lw9" })).toContainText("Revoked");
 
   await aside.getByRole("button", { name: "Rotate agn_pat_Qm4x" }).click();
   const dialog = page.getByRole("dialog", { name: "Rotate agn_pat_Qm4x…?" });
@@ -279,26 +281,29 @@ test("service accounts: rotate a gateway token, then create an account with a pr
   await expect(rotated.getByText(/^agn_pat_N8de\w{28}$/)).toBeVisible();
   expect(state.issued).toEqual([{ kind: "gateway" }]);
   await rotated.getByRole("button", { name: "I've stored it" }).click();
-  await expect(aside.getByRole("listitem", { name: "Token agn_pat_Qm4x" })).toContainText("ROTATING OUT");
+  await expect(aside.getByRole("listitem", { name: "Token agn_pat_Qm4x" })).toContainText("Rotating out");
 
   await page.getByRole("button", { name: "New service account" }).click();
-  const form = page.getByRole("form", { name: "New service account" });
+  const panel = page.getByRole("complementary", { name: "New service account" });
+  const form = panel.getByRole("form", { name: "New service account" });
+  await expect(form.getByLabel("Name")).toBeFocused();
   await form.getByLabel("Name").fill("airflow-nightly");
   await expect(form.getByText("sa:airflow-nightly", { exact: true })).toBeVisible();
   await form.getByRole("checkbox", { name: "prod-agentos" }).check();
   await form.getByRole("checkbox", { name: "agents:read" }).check();
   await form.getByRole("checkbox", { name: "service_accounts:write" }).check();
   await expect(form.getByRole("alert")).toContainText("lets this token mint new tokens");
-  const submit = form.getByRole("button", { name: "Create and show token" });
+  const submit = panel.getByRole("button", { name: "Create and show token" });
   await expect(submit).toBeDisabled();
   await expect(form.getByText(/--yes-privileged/)).toBeVisible();
   await form.getByLabel("I understand this account gets privileged scopes").check();
   await submit.click();
 
-  const shown = page.getByRole("region", { name: "New tokens" });
-  await expect(shown.getByText("sa:airflow-nightly created")).toBeVisible();
+  const shown = page.getByRole("complementary", { name: "Token created" });
+  await expect(shown.getByRole("heading", { name: "Copy the token now" })).toBeFocused();
+  await expect(shown).toContainText("airflow-nightly was created.");
   await expect(shown.getByText(/^agno_pat_Ab3d\w{28}$/)).toBeVisible();
-  await expect(shown.getByText("They won't be shown again")).toBeVisible();
+  await expect(shown.getByRole("button", { name: "Copy token" })).toBeVisible();
   expect(state.created).toEqual([
     expect.objectContaining({
       name: "airflow-nightly",

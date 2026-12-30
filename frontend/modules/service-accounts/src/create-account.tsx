@@ -1,6 +1,7 @@
 // "New service account": name → principal, instances, scopes from an access role (plus extras) or a custom
 // checklist with per-component entries, token kinds, expiry, user_id forwarding, a privileged-scope confirmation
-// and the CLI equivalent kept in sync by the server's preview. Then each new token, shown once.
+// and the CLI equivalent kept in sync by the server's preview. It docks in place of the account details; then
+// each new token is shown there once.
 import {
   accessListRolesOptions,
   accessListScopesOptions,
@@ -18,6 +19,7 @@ import {
   Button,
   Callout,
   CodeBlock,
+  DetailAside,
   EnvBadge,
   Field,
   Input,
@@ -28,18 +30,14 @@ import {
   SelectItem,
   SelectTrigger,
   SelectValue,
-  Sheet,
-  SheetContent,
-  SheetDescription,
-  SheetTitle,
   Switch,
   cn,
 } from "@agnostic/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { X } from "lucide-react";
-import { useEffect, useId, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 
-import { ReauthNotice, ShowOnce } from "./parts";
+import { ReauthNotice, TokenReveals } from "./parts";
 import {
   EXPIRY_OPTIONS,
   KIND_HINTS,
@@ -261,9 +259,7 @@ function ScopeChecklist({
       <div className="flex max-h-72 flex-col gap-3 overflow-y-auto rounded-tile border border-border bg-surface px-3 py-2.5">
         {families.map(({ family, scopes }) => (
           <div key={family} className="flex flex-col gap-0.5">
-            <span className="font-mono text-[10.5px] tracking-[0.08em] text-fg-muted uppercase">
-              {family}
-            </span>
+            <span className="font-mono text-[11.5px] text-fg-muted">{family}</span>
             {scopes.map((scope) =>
               covered.includes(scope.scope) ? (
                 <p
@@ -291,8 +287,20 @@ function ScopeChecklist({
   );
 }
 
-function Form({ onCreated, onCancel }: { onCreated: (created: CreatedOut) => void; onCancel: () => void }) {
+/** The create form, docked where the account details sit; focus starts on Name. */
+export function CreateAccountPanel({
+  onCreated,
+  onCancel,
+}: {
+  onCreated: (created: CreatedOut) => void;
+  onCancel: () => void;
+}) {
   const client = useQueryClient();
+  const formId = useId();
+  const nameRef = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    nameRef.current?.focus();
+  }, []);
   const [draft, setDraft] = useState<Draft>(EMPTY);
   const [confirmedFor, setConfirmedFor] = useState<string | undefined>();
   const instances = useInstances();
@@ -341,342 +349,346 @@ function Form({ onCreated, onCancel }: { onCreated: (created: CreatedOut) => voi
   const code = problemCode(create.error);
 
   return (
-    <form
-      aria-label="New service account"
-      className="flex flex-col gap-5"
-      onSubmit={(event) => {
-        event.preventDefault();
-        if (!valid) return;
-        create.mutate({ body: { ...body, confirm_privileged: privileged.length > 0 } });
-      }}
-    >
-      <Field
-        label="Name"
-        hint={
-          <>
-            Runs show up as <code className="font-mono text-fg-secondary">{principal}</code>
-          </>
-        }
-        error={code === "conflict" ? describeError(create.error).reason : undefined}
-      >
-        {({ id, describedBy, invalid }) => (
-          <Input
-            id={id}
-            mono
-            autoComplete="off"
-            placeholder="airflow-nightly"
-            aria-describedby={describedBy}
-            aria-invalid={invalid || undefined}
-            value={draft.name}
-            onChange={(event) => {
-              set({ name: event.target.value });
-            }}
-          />
-        )}
-      </Field>
-      <Field
-        label="Description"
-        hint="What calls with it, so the next person knows whether it's still needed."
-      >
-        {({ id, describedBy }) => (
-          <Input
-            id={id}
-            aria-describedby={describedBy}
-            placeholder="Runs the nightly triage summary from Airflow"
-            value={draft.description}
-            onChange={(event) => {
-              set({ description: event.target.value });
-            }}
-          />
-        )}
-      </Field>
-
-      <fieldset className="flex flex-col gap-1.5">
-        <legend className="mb-1 text-[13px] font-medium text-fg-secondary">Instances</legend>
-        {instances.isPending ? (
-          <LoadingRows rows={2} label="Loading instances" />
-        ) : (
-          (instances.data ?? []).map((instance) => (
-            <label key={instance.id} className="flex cursor-pointer items-center gap-2 text-[13px]">
-              <input
-                type="checkbox"
-                className="size-4 accent-[var(--accent)]"
-                aria-label={instance.slug}
-                checked={draft.instances.includes(instance.id)}
-                onChange={() => {
-                  set({ instances: toggle(draft.instances, instance.id) });
-                }}
-              />
-              <code className="font-mono text-[12.5px]">{instance.slug}</code>
-              <EnvBadge env={instance.env_tag} />
-            </label>
-          ))
-        )}
-      </fieldset>
-
-      <div className="flex flex-col gap-3">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <span className="text-[13px] font-medium text-fg-secondary">Scopes</span>
-          <SegmentedControl
-            label="Scope source"
-            value={draft.source}
-            onValueChange={(source) => {
-              set({ source });
-            }}
-            options={[
-              { value: "role", label: "From an access role" },
-              { value: "custom", label: "Custom scopes" },
-            ]}
-          />
-        </div>
-        {draft.source === "role" && (
-          <Field
-            label="Access role"
-            hint={
-              role ? (
-                <>
-                  Gives{" "}
-                  <code className="font-mono">
-                    {role.scopes.length ? role.scopes.join(", ") : "no scopes"}
-                  </code>
-                  . Role changes reach the account too.
-                </>
-              ) : (
-                "The account gets the role's scopes; add extras below."
-              )
-            }
+    <DetailAside
+      label="New service account"
+      className="lg:max-w-[460px]"
+      header={
+        <>
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="text-[16px] font-medium">New service account</h2>
+            <Button variant="icon" size="32" aria-label="Close" onClick={onCancel}>
+              <X aria-hidden />
+            </Button>
+          </div>
+          <p className="text-[13px] text-fg-secondary">
+            A machine identity for CI, chat bridges and bots. Its tokens are shown once when it&apos;s
+            created.
+          </p>
+        </>
+      }
+      footer={
+        <div className="ml-auto flex gap-2">
+          <Button variant="outline" size="32" onClick={onCancel}>
+            Cancel
+          </Button>
+          <Button
+            type="submit"
+            form={formId}
+            variant="primary"
+            size="32"
+            disabled={!valid || create.isPending}
           >
-            {({ id, describedBy }) => (
-              <Select
-                value={draft.roleId}
-                onValueChange={(roleId) => {
-                  set({ roleId });
-                }}
-              >
-                <SelectTrigger id={id} aria-describedby={describedBy}>
-                  <SelectValue placeholder="Choose a role" />
-                </SelectTrigger>
-                <SelectContent>
-                  {(roles.data ?? []).map((item) => (
-                    <SelectItem key={item.id} value={item.id}>
-                      {item.name}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            )}
-          </Field>
-        )}
-        {catalog.isError ? (
-          <Callout tone="danger" title="The scope catalog didn't load">
-            {describeError(catalog.error).reason}
-          </Callout>
-        ) : catalog.isPending ? (
-          <LoadingRows rows={4} label="Loading scopes" />
-        ) : (
-          <ScopeChecklist
-            legend={draft.source === "role" ? "Extra scopes" : "Custom scopes"}
-            catalog={catalog.data}
-            value={draft.scopes}
-            covered={roleScopes}
-            onChange={(scopes) => {
-              set({ scopes });
-            }}
-          />
-        )}
-      </div>
-
-      {privileged.length > 0 && (
-        <div className="flex flex-col gap-2.5">
-          <Callout tone="danger" title="Privileged scopes">
-            <code className="font-mono">{privileged.join(", ")}</code>{" "}
-            {privileged.some((scope) => scope.startsWith("service_accounts:"))
-              ? "lets this token mint new tokens. "
-              : "lets this token change or delete data. "}
-            Owners are notified and the grant is flagged in the audit log.
-          </Callout>
-          <label htmlFor={confirmId} className="flex cursor-pointer items-start gap-2 text-[13px]">
-            <input
-              id={confirmId}
-              type="checkbox"
-              className="mt-0.5 size-4 shrink-0 accent-[var(--accent)]"
-              checked={confirmed}
+            {tokenCount === 1 ? "Create and show token" : "Create and show tokens"}
+          </Button>
+        </div>
+      }
+    >
+      <form
+        id={formId}
+        aria-label="New service account"
+        className="flex flex-col gap-6"
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (!valid) return;
+          create.mutate({ body: { ...body, confirm_privileged: privileged.length > 0 } });
+        }}
+      >
+        <Field
+          label="Name"
+          hint={
+            <>
+              Runs show up as <code className="font-mono text-fg-secondary">{principal}</code>
+            </>
+          }
+          error={code === "conflict" ? describeError(create.error).reason : undefined}
+        >
+          {({ id, describedBy, invalid }) => (
+            <Input
+              ref={nameRef}
+              id={id}
+              mono
+              autoComplete="off"
+              placeholder="airflow-nightly"
+              aria-describedby={describedBy}
+              aria-invalid={invalid || undefined}
+              value={draft.name}
               onChange={(event) => {
-                setConfirmedFor(event.target.checked ? privilegedKey : undefined);
+                set({ name: event.target.value });
               }}
             />
-            I understand this account gets privileged scopes
-          </label>
-        </div>
-      )}
+          )}
+        </Field>
+        <Field
+          label="Description"
+          hint="What calls with it, so the next person knows whether it's still needed."
+        >
+          {({ id, describedBy }) => (
+            <Input
+              id={id}
+              aria-describedby={describedBy}
+              placeholder="Runs the nightly triage summary from Airflow"
+              value={draft.description}
+              onChange={(event) => {
+                set({ description: event.target.value });
+              }}
+            />
+          )}
+        </Field>
 
-      <fieldset className="flex flex-col gap-2">
-        <legend className="mb-1 text-[13px] font-medium text-fg-secondary">Tokens</legend>
-        <div className="grid grid-cols-[repeat(auto-fit,minmax(200px,1fr))] gap-2">
-          {KINDS.map((kind) => {
-            const checked = draft.kinds.includes(kind);
-            return (
-              <label
-                key={kind}
-                className={cn(
-                  "flex cursor-pointer gap-2 rounded-radio border px-3 py-2.5",
-                  checked ? "border-accent bg-accent/6" : "border-border hover:bg-surface-hover",
-                )}
-              >
+        <fieldset className="flex flex-col gap-1.5">
+          <legend className="mb-1 text-[13px] font-medium text-fg-secondary">Instances</legend>
+          {instances.isPending ? (
+            <LoadingRows rows={2} label="Loading instances" />
+          ) : (
+            (instances.data ?? []).map((instance) => (
+              <label key={instance.id} className="flex cursor-pointer items-center gap-2 text-[13px]">
                 <input
                   type="checkbox"
-                  className="mt-0.5 size-4 shrink-0 accent-[var(--accent)]"
-                  aria-label={KIND_LABELS[kind]}
-                  aria-describedby={`${kindsId}-${kind}`}
-                  checked={checked}
+                  className="size-4 accent-[var(--accent)]"
+                  aria-label={instance.slug}
+                  checked={draft.instances.includes(instance.id)}
                   onChange={() => {
-                    set({ kinds: toggle(draft.kinds, kind) });
+                    set({ instances: toggle(draft.instances, instance.id) });
                   }}
                 />
-                <span className="flex flex-col gap-0.5">
-                  <span className="text-[13px] font-medium">{KIND_LABELS[kind]}</span>
-                  <span id={`${kindsId}-${kind}`} className="text-[12px] text-fg-muted">
-                    {KIND_HINTS[kind]}
-                  </span>
-                </span>
+                <code className="font-mono text-[12.5px]">{instance.slug}</code>
+                <EnvBadge env={instance.env_tag} />
               </label>
-            );
-          })}
+            ))
+          )}
+        </fieldset>
+
+        <div className="flex flex-col gap-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="text-[13px] font-medium text-fg-secondary">Scopes</span>
+            <SegmentedControl
+              label="Scope source"
+              value={draft.source}
+              onValueChange={(source) => {
+                set({ source });
+              }}
+              options={[
+                { value: "role", label: "From an access role" },
+                { value: "custom", label: "Custom scopes" },
+              ]}
+            />
+          </div>
+          {draft.source === "role" && (
+            <Field
+              label="Access role"
+              hint={
+                role ? (
+                  <>
+                    Gives{" "}
+                    <code className="font-mono">
+                      {role.scopes.length ? role.scopes.join(", ") : "no scopes"}
+                    </code>
+                    . Role changes reach the account too.
+                  </>
+                ) : (
+                  "The account gets the role's scopes; add extras below."
+                )
+              }
+            >
+              {({ id, describedBy }) => (
+                <Select
+                  value={draft.roleId}
+                  onValueChange={(roleId) => {
+                    set({ roleId });
+                  }}
+                >
+                  <SelectTrigger id={id} aria-describedby={describedBy}>
+                    <SelectValue placeholder="Choose a role" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {(roles.data ?? []).map((item) => (
+                      <SelectItem key={item.id} value={item.id}>
+                        {item.name}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              )}
+            </Field>
+          )}
+          {catalog.isError ? (
+            <Callout tone="danger" title="The scope catalog didn't load">
+              {describeError(catalog.error).reason}
+            </Callout>
+          ) : catalog.isPending ? (
+            <LoadingRows rows={4} label="Loading scopes" />
+          ) : (
+            <ScopeChecklist
+              legend={draft.source === "role" ? "Extra scopes" : "Custom scopes"}
+              catalog={catalog.data}
+              value={draft.scopes}
+              covered={roleScopes}
+              onChange={(scopes) => {
+                set({ scopes });
+              }}
+            />
+          )}
         </div>
-      </fieldset>
 
-      <Field label="Expires">
-        {({ id }) => (
-          <Select
-            value={draft.expires}
-            onValueChange={(value) => {
-              set({ expires: value as Expiry });
-            }}
-          >
-            <SelectTrigger id={id}>
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {EXPIRY_OPTIONS.map((option) => {
-                const date = expiryDate(option.value);
-                return (
-                  <SelectItem key={option.value} value={option.value}>
-                    {date ? `${option.label} · ${formatDate(date)}` : option.label}
-                  </SelectItem>
-                );
-              })}
-            </SelectContent>
-          </Select>
+        {privileged.length > 0 && (
+          <div className="flex flex-col gap-2.5">
+            <Callout tone="danger" title="Privileged scopes">
+              <code className="font-mono">{privileged.join(", ")}</code>{" "}
+              {privileged.some((scope) => scope.startsWith("service_accounts:"))
+                ? "lets this token mint new tokens. "
+                : "lets this token change or delete data. "}
+              Owners are notified and the grant is flagged in the audit log.
+            </Callout>
+            <label htmlFor={confirmId} className="flex cursor-pointer items-start gap-2 text-[13px]">
+              <input
+                id={confirmId}
+                type="checkbox"
+                className="mt-0.5 size-4 shrink-0 accent-[var(--accent)]"
+                checked={confirmed}
+                onChange={(event) => {
+                  setConfirmedFor(event.target.checked ? privilegedKey : undefined);
+                }}
+              />
+              I understand this account gets privileged scopes
+            </label>
+          </div>
         )}
-      </Field>
-      {!expiresAt && (
-        <p className="-mt-3 text-[12px] text-warning">
-          Tokens that never expire are flagged amber in the list.
-        </p>
-      )}
 
-      <Switch
-        label="Forward user_id"
-        description={`Gateway calls pass the caller's user_id through, so per-user isolation applies to each of its users. Off: runs are owned by ${principal} and a user_id it sends is dropped.`}
-        checked={draft.forwards}
-        onCheckedChange={(forwards) => {
-          set({ forwards });
-        }}
-      />
+        <fieldset className="flex flex-col gap-2">
+          <legend className="mb-1 text-[13px] font-medium text-fg-secondary">Tokens</legend>
+          <div className="grid grid-cols-[repeat(auto-fit,minmax(200px,1fr))] gap-2">
+            {KINDS.map((kind) => {
+              const checked = draft.kinds.includes(kind);
+              return (
+                <label
+                  key={kind}
+                  className={cn(
+                    "flex cursor-pointer gap-2 rounded-radio border px-3 py-2.5",
+                    checked ? "border-accent bg-accent/6" : "border-border hover:bg-surface-hover",
+                  )}
+                >
+                  <input
+                    type="checkbox"
+                    className="mt-0.5 size-4 shrink-0 accent-[var(--accent)]"
+                    aria-label={KIND_LABELS[kind]}
+                    aria-describedby={`${kindsId}-${kind}`}
+                    checked={checked}
+                    onChange={() => {
+                      set({ kinds: toggle(draft.kinds, kind) });
+                    }}
+                  />
+                  <span className="flex flex-col gap-0.5">
+                    <span className="text-[13px] font-medium">{KIND_LABELS[kind]}</span>
+                    <span id={`${kindsId}-${kind}`} className="text-[12px] text-fg-muted">
+                      {KIND_HINTS[kind]}
+                    </span>
+                  </span>
+                </label>
+              );
+            })}
+          </div>
+        </fieldset>
 
-      {problems.length > 0 && (
-        <ul aria-label="Problems" className="flex flex-col gap-1 text-[12.5px] text-warning">
-          {problems.map((problem) => (
-            <li key={problem}>{problem}</li>
-          ))}
-        </ul>
-      )}
+        <Field label="Expires">
+          {({ id }) => (
+            <Select
+              value={draft.expires}
+              onValueChange={(value) => {
+                set({ expires: value as Expiry });
+              }}
+            >
+              <SelectTrigger id={id}>
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {EXPIRY_OPTIONS.map((option) => {
+                  const date = expiryDate(option.value);
+                  return (
+                    <SelectItem key={option.value} value={option.value}>
+                      {date ? `${option.label} · ${formatDate(date)}` : option.label}
+                    </SelectItem>
+                  );
+                })}
+              </SelectContent>
+            </Select>
+          )}
+        </Field>
+        {!expiresAt && (
+          <p className="-mt-3 text-[12px] text-warning">
+            Tokens that never expire are flagged amber in the list.
+          </p>
+        )}
 
-      <CodeBlock
-        title="CLI equivalent"
-        code={preview.data?.cli_command ?? `agnostic tokens create ${name || "<name>"}`}
-      />
+        <Switch
+          label="Forward user_id"
+          description={`Gateway calls pass the caller's user_id through, so per-user isolation applies to each of its users. Off: runs are owned by ${principal} and a user_id it sends is dropped.`}
+          checked={draft.forwards}
+          onCheckedChange={(forwards) => {
+            set({ forwards });
+          }}
+        />
 
-      {create.error && isReauthRequired(create.error) ? (
-        <ReauthNotice />
-      ) : create.error && code !== "conflict" && !privilegedFromError(create.error) ? (
-        <Callout
-          tone="danger"
-          title={
-            code === "native_token_failed"
-              ? "An instance refused the native token"
-              : "The account wasn't created"
-          }
-        >
-          {describeError(create.error).reason}
-        </Callout>
-      ) : null}
+        {problems.length > 0 && (
+          <ul aria-label="Problems" className="flex flex-col gap-1 text-[12.5px] text-warning">
+            {problems.map((problem) => (
+              <li key={problem}>{problem}</li>
+            ))}
+          </ul>
+        )}
 
-      <div className="sticky bottom-0 -mx-5 -mb-5 flex justify-end gap-2 border-t border-border-subtle bg-rail px-5 py-3">
-        <Button variant="ghost" size="34" onClick={onCancel}>
-          Cancel
-        </Button>
-        <Button type="submit" variant="primary" size="34" disabled={!valid || create.isPending}>
-          {tokenCount === 1 ? "Create and show token" : "Create and show tokens"}
-        </Button>
-      </div>
-    </form>
+        <CodeBlock
+          title="CLI equivalent"
+          code={preview.data?.cli_command ?? `agnostic tokens create ${name || "<name>"}`}
+        />
+
+        {create.error && isReauthRequired(create.error) ? (
+          <ReauthNotice />
+        ) : create.error && code !== "conflict" && !privilegedFromError(create.error) ? (
+          <Callout
+            tone="danger"
+            title={
+              code === "native_token_failed"
+                ? "An instance refused the native token"
+                : "The account wasn't created"
+            }
+          >
+            {describeError(create.error).reason}
+          </Callout>
+        ) : null}
+      </form>
+    </DetailAside>
   );
 }
 
-/** The sheet: the form, then the tokens it created (once). */
-export function CreateAccountSheet({
-  open,
-  onOpenChange,
-  onDone,
-}: {
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
-  /** After "I've stored it": the new account's name. */
-  onDone: (name: string) => void;
-}) {
-  const [created, setCreated] = useState<CreatedOut | undefined>();
-  const close = (next: boolean) => {
-    if (!next) setCreated(undefined);
-    onOpenChange(next);
-  };
+/** After creating: the new tokens, shown once. Focus lands on the heading so it's announced. */
+export function CreatedPanel({ created, onDone }: { created: CreatedOut; onDone: () => void }) {
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    headingRef.current?.focus();
+  }, []);
+  const many = created.tokens.length > 1;
   return (
-    <Sheet open={open} onOpenChange={close}>
-      <SheetContent
-        className="w-[min(600px,100%)] overflow-y-auto"
-        onInteractOutside={(event) => {
-          event.preventDefault();
-        }}
-      >
-        {created ? (
-          <ShowOnce
-            heading={`${created.account.principal} created`}
-            tokens={created.tokens}
-            renderTitle={(text) => <SheetTitle className="text-[17px] font-semibold">{text}</SheetTitle>}
-            onDone={() => {
-              const name = created.account.name;
-              close(false);
-              onDone(name);
-            }}
-          />
-        ) : (
-          <>
-            <div className="flex flex-col gap-1 pr-8">
-              <SheetTitle className="text-[16px] font-semibold">New service account</SheetTitle>
-              <SheetDescription className="text-[12.5px] text-fg-secondary">
-                A machine identity for CI, chat bridges and bots. Its tokens are shown once when it&apos;s
-                created.
-              </SheetDescription>
-            </div>
-            <Form
-              onCreated={setCreated}
-              onCancel={() => {
-                close(false);
-              }}
-            />
-          </>
-        )}
-      </SheetContent>
-    </Sheet>
+    <DetailAside
+      label="Token created"
+      className="lg:max-w-[460px]"
+      header={
+        <>
+          <h2 ref={headingRef} tabIndex={-1} className="text-[16px] font-medium focus:outline-none">
+            {many ? "Copy the tokens now" : "Copy the token now"}
+          </h2>
+          <p className="text-[13px] text-fg-secondary">
+            <code className="font-mono text-[12px] text-fg">{created.account.name}</code> was created.{" "}
+            {many ? "Each token is" : "Its token is"} shown only once; afterwards only the prefix is visible.
+          </p>
+        </>
+      }
+      footer={
+        <Button variant="outline" size="32" className="ml-auto" onClick={onDone}>
+          I&apos;ve stored it
+        </Button>
+      }
+    >
+      <TokenReveals tokens={created.tokens} />
+    </DetailAside>
   );
 }

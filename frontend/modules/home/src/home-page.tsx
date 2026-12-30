@@ -18,16 +18,15 @@ import {
   findInstance,
 } from "@agnostic/core";
 import {
-  AttentionCard,
-  Badge,
   Button,
-  Card,
   DataTable,
   EmptyState,
-  EntitySquare,
   ErrorState,
+  KindLabel,
   KpiTile,
   LoadingRows,
+  PageActions,
+  PageIntro,
   Select,
   SelectContent,
   SelectItem,
@@ -42,9 +41,9 @@ import {
 } from "@agnostic/ui";
 import { AnswerView, AskBox, suggestionsFor, useAnswer, useAssistant } from "@agnostic/assistant";
 import { skipToken, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link, useParams } from "@tanstack/react-router";
-import { RefreshCw } from "lucide-react";
-import { useState } from "react";
+import { Link, useNavigate, useParams } from "@tanstack/react-router";
+import { ChevronRight, Clock, Plus, RefreshCw, ShieldAlert, TrendingDown, TrendingUp } from "lucide-react";
+import { useId, useState, type ReactNode } from "react";
 
 import { GetStarted } from "./get-started";
 
@@ -55,12 +54,13 @@ const RANGE_LABEL: Record<Range, string> = {
   "7d": "Last 7 days",
   "30d": "Last 30 days",
 };
+const RANGE_SPAN: Record<Range, string> = { "24h": "24 hours", "7d": "7 days", "30d": "30 days" };
 const PREVIOUS: Record<Range, string> = {
   "24h": " vs previous 24 hours",
   "7d": " vs previous 7 days",
   "30d": " vs previous 30 days",
 };
-const TYPE_LABEL = { agent: "Agent", team: "Team", workflow: "Workflow" } as const;
+const TABLE_TITLE = "Agents, agent teams and workflows";
 
 function plural(count: number, one: string, many: string): string {
   return `${String(count)} ${count === 1 ? one : many}`;
@@ -92,6 +92,95 @@ function scoped(instance: string, target: string): string {
   return `/i/${encodeURIComponent(instance)}/${target}`;
 }
 
+/** Backtick-quoted names in server copy ("`refund_customer` on billing-agent") render as code. */
+function withCode(text: string): ReactNode[] {
+  return text.split("`").map((part, index) =>
+    index % 2 === 1 ? (
+      <code key={index} className="font-mono text-[12px] text-fg">
+        {part}
+      </code>
+    ) : (
+      part
+    ),
+  );
+}
+
+const LINK = "text-[13px]";
+
+/** A titled surface: the heading row, then the body (padded unless it brings its own edges, like a table). */
+function Panel({
+  title,
+  action,
+  padded = true,
+  className,
+  children,
+}: {
+  title: string;
+  action?: ReactNode;
+  padded?: boolean;
+  className?: string;
+  children: ReactNode;
+}) {
+  const id = useId();
+  return (
+    <section
+      aria-labelledby={id}
+      className={cn(
+        "flex min-w-0 flex-col overflow-hidden rounded-card border border-border-subtle bg-surface",
+        className,
+      )}
+    >
+      <header className="flex items-center justify-between gap-3 px-4 py-3">
+        <h2 id={id} className="text-[14px] font-medium">
+          {title}
+        </h2>
+        {action}
+      </header>
+      <div className={cn("flex min-h-0 flex-1 flex-col", padded && "gap-3 px-4 pb-4")}>{children}</div>
+    </section>
+  );
+}
+
+const ATTENTION_ICON = {
+  approval_backlog: ShieldAlert,
+  eval_regression: TrendingDown,
+  schedule_failing: Clock,
+  error_spike: TrendingUp,
+} as const;
+
+function AttentionRow({ item, instance }: { item: AttentionOut; instance: string }) {
+  const Icon = ATTENTION_ICON[item.kind];
+  return (
+    <li
+      className={cn(
+        "relative flex items-center gap-3 px-4 py-4",
+        item.action && "hover:bg-[rgb(236_237_239/0.04)]",
+      )}
+    >
+      <Icon
+        className={cn("size-4 shrink-0", item.severity === "danger" ? "text-danger" : "text-warning")}
+        strokeWidth={1.5}
+        aria-hidden
+      />
+      <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+        {item.action ? (
+          // The link stretches over the whole row, so the row is one click target with one accessible name.
+          <Link
+            to={scoped(instance, item.action.target)}
+            className="font-medium text-fg no-underline after:absolute after:inset-0 after:content-['']"
+          >
+            {withCode(item.title)}
+          </Link>
+        ) : (
+          <span className="font-medium">{withCode(item.title)}</span>
+        )}
+        <span className="text-[13px] break-words text-fg-secondary">{withCode(item.detail)}</span>
+      </div>
+      {item.action && <ChevronRight className="size-4 shrink-0 text-fg-muted" aria-hidden />}
+    </li>
+  );
+}
+
 function AttentionSection({
   items,
   instance,
@@ -103,37 +192,24 @@ function AttentionSection({
 }) {
   return (
     <section aria-labelledby="attention-heading" className="flex flex-col gap-3">
-      <h2 id="attention-heading" className="flex items-center gap-2 text-[14px] font-semibold">
+      <h2 id="attention-heading" className="text-[14px] font-medium">
         Needs attention
-        {!loading && <Badge tone={items.length ? "warning" : "muted"}>{String(items.length)}</Badge>}
       </h2>
       {loading ? (
-        <div className="grid grid-cols-[repeat(auto-fill,minmax(300px,1fr))] gap-3">
-          <Skeleton className="h-24" />
-          <Skeleton className="h-24" />
+        <div className="flex flex-col gap-px overflow-hidden rounded-card border border-border-subtle">
+          <Skeleton className="h-16 rounded-none" />
+          <Skeleton className="h-16 rounded-none" />
         </div>
       ) : items.length === 0 ? (
         <p className="text-[13px] text-fg-secondary">
           Nothing needs you right now: no pending approvals, failing schedules or error spikes.
         </p>
       ) : (
-        <div className="grid grid-cols-[repeat(auto-fill,minmax(300px,1fr))] gap-3">
+        <ul className="flex flex-col divide-y divide-border-subtle overflow-hidden rounded-card border border-border-subtle bg-surface">
           {items.map((item) => (
-            <AttentionCard
-              key={item.key}
-              severity={item.severity}
-              title={item.title}
-              detail={item.detail}
-              action={
-                item.action && (
-                  <Button asChild size="28" variant="outline">
-                    <Link to={scoped(instance, item.action.target)}>{item.action.label}</Link>
-                  </Button>
-                )
-              }
-            />
+            <AttentionRow key={item.key} item={item} instance={instance} />
           ))}
-        </div>
+        </ul>
       )}
     </section>
   );
@@ -185,71 +261,105 @@ function shortDay(iso: string): string {
 }
 
 function Unavailable({ reason }: { reason: string | undefined }) {
-  return <p className="text-[12.5px] text-fg-muted">{reason ?? "Not available on this instance."}</p>;
+  return <p className="text-[13px] text-fg-muted">{reason ?? "Not available on this instance."}</p>;
 }
 
-function primitiveColumns(instance: string): Column<PrimitiveOut>[] {
+/** Stored components open in their Studio editor; code-defined ones can't be edited there, so they open in Chat. */
+function primitiveHref(instance: string, row: PrimitiveOut): string {
+  const id = encodeURIComponent(row.id);
+  return row.live_version === null && row.draft_version === null
+    ? scoped(instance, `chat/${row.type}s/${id}`)
+    : scoped(instance, `studio/${row.type}s/${id}`);
+}
+
+function primitiveColumns(instance: string, range: Range): Column<PrimitiveOut>[] {
   return [
     {
       id: "name",
       header: "Name",
       cell: (row) => (
         <Link
-          to={scoped(instance, `chat/${row.type}s/${encodeURIComponent(row.id)}`)}
-          className="inline-flex items-center gap-2 font-mono text-[12.5px] hover:underline"
+          to={primitiveHref(instance, row)}
+          // The row opens the same place; stopping here keeps one navigation and the link's own new-tab gestures.
+          onClick={(event) => {
+            event.stopPropagation();
+          }}
+          className="font-mono text-[13px] text-fg no-underline hover:underline"
         >
-          <EntitySquare kind={row.type} />
           {row.id}
         </Link>
       ),
     },
-    { id: "type", header: "Type", cell: (row) => TYPE_LABEL[row.type] },
+    { id: "type", header: "Type", cell: (row) => <KindLabel kind={row.type} className="text-[13px]" /> },
     {
-      id: "serving",
-      header: "Serving",
+      id: "version",
+      header: "Version",
       cell: (row) =>
-        row.live_version === null ? (
-          <span className="text-fg-muted">code</span>
+        row.live_version === null && row.draft_version === null ? (
+          <span className="text-fg-muted">Code</span>
         ) : (
-          <span className="font-mono text-[12.5px]">
-            v{row.live_version}
-            {row.draft_version !== null && (
-              <span className="text-fg-muted"> + v{row.draft_version} draft</span>
-            )}
+          <span className="inline-flex gap-2 whitespace-nowrap">
+            {row.live_version !== null && <span>v{row.live_version}</span>}
+            {row.draft_version !== null && <span className="text-fg-muted">Draft v{row.draft_version}</span>}
           </span>
         ),
     },
-    { id: "runs", header: "Runs 7d", align: "right", cell: (row) => formatCount(row.runs) },
     {
-      id: "errors",
-      header: "Errors",
+      id: "runs",
+      header: `Runs (${RANGE_SPAN[range]})`,
       align: "right",
-      cell: (row) => (
-        <span className={row.error_rate !== null && row.error_rate >= 0.05 ? "text-danger" : undefined}>
-          {formatCount(row.errors)}
-        </span>
-      ),
+      cell: (row) => formatCount(row.runs),
     },
     {
-      id: "last",
-      header: "Last run",
-      cell: (row) => <span className="text-fg-muted">{formatRelative(row.last_run_at)}</span>,
+      id: "errors",
+      header: "Error rate",
+      align: "right",
+      cell: (row) => (
+        <span
+          className={row.error_rate !== null && row.error_rate >= 0.05 ? "text-danger" : undefined}
+          title={`${formatCount(row.errors)} failed ${row.errors === 1 ? "run" : "runs"}`}
+        >
+          {formatPercent(row.error_rate)}
+        </span>
+      ),
     },
   ];
 }
 
+/** "Maya Chen approved refund_customer on billing-agent": the actor in bold and the resource as code. */
+function ActivitySentence({ item }: { item: ActivityOut }) {
+  const actor = item.actor.display;
+  const rest = actor && item.summary.startsWith(actor) ? item.summary.slice(actor.length) : item.summary;
+  const resource = item.resource_display;
+  const at = resource ? rest.indexOf(resource) : -1;
+  return (
+    <span>
+      {rest !== item.summary && <span className="font-medium">{actor}</span>}
+      {at < 0 || !resource ? (
+        <span className="text-fg-secondary">{rest}</span>
+      ) : (
+        <>
+          <span className="text-fg-secondary">{rest.slice(0, at)}</span>
+          <code className="font-mono text-[12px] text-fg">{resource}</code>
+          <span className="text-fg-secondary">{rest.slice(at + resource.length)}</span>
+        </>
+      )}
+    </span>
+  );
+}
+
 function Activity({ items }: { items: readonly ActivityOut[] }) {
   if (items.length === 0)
-    return <p className="text-[12.5px] text-fg-muted">No activity on this instance yet.</p>;
+    return <p className="text-[13px] text-fg-muted">No activity on this instance yet.</p>;
   return (
-    <ul className="flex flex-col divide-y divide-divider-row">
+    <ul aria-label="Recent activity" className="flex flex-col">
       {items.map((item) => (
-        <li key={item.id} className="flex flex-col gap-0.5 py-2">
-          <span className="text-[13px]">{item.summary}</span>
-          <span className="text-[11.5px] text-fg-muted">
-            {formatRelative(item.occurred_at)}
-            {item.resource_display ? ` · ${item.resource_display}` : ""}
-          </span>
+        <li
+          key={item.id}
+          className="flex flex-col gap-0.5 border-t border-border-subtle py-3 text-[13px] last:pb-1"
+        >
+          <ActivitySentence item={item} />
+          <span className="text-[12px] text-fg-muted">{formatRelative(item.occurred_at)}</span>
         </li>
       ))}
     </ul>
@@ -265,7 +375,7 @@ function failingComponents(attention: readonly AttentionOut[]): string[] {
 }
 
 /** Ask your OS on Home: the question, then its answer streaming in below with a link to the conversation. */
-function AskCard({
+function AskSection({
   instance,
   attention,
   notice,
@@ -279,33 +389,35 @@ function AskCard({
   const answer = useAnswer(instance, asked?.messageId);
   if (!available) return null;
   return (
-    <Card
-      id="ask"
-      title="Ask your OS"
-      action={
-        asked?.conversationId ? (
-          <Link
-            to="/i/$instance/ask"
-            params={{ instance }}
-            search={{ conversation: asked.conversationId }}
-            className="text-[12.5px] text-info hover:text-info-hover"
-          >
-            Open conversation
-          </Link>
-        ) : undefined
-      }
-    >
+    <div id="ask" className="flex flex-col gap-3">
       <AskBox
         instance={instance}
         context="page:home"
         notice={notice}
+        info
+        className="max-w-none rounded-card bg-surface"
         suggestions={suggestionsFor("home", failingComponents(attention))}
         onAsked={(accepted) => {
           setAsked({ messageId: accepted.message_id, conversationId: accepted.conversation_id });
         }}
       />
-      {asked && <AnswerView state={answer.state} onStop={() => void answer.stop()} />}
-    </Card>
+      {asked && (
+        <div className="flex flex-col gap-2">
+          <AnswerView state={answer.state} onStop={() => void answer.stop()} />
+          {asked.conversationId && (
+            <Link
+              to="/i/$instance/ask"
+              params={{ instance }}
+              search={{ conversation: asked.conversationId }}
+              data-link
+              className={cn(LINK, "self-start")}
+            >
+              Open conversation
+            </Link>
+          )}
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -317,6 +429,7 @@ export function HomePage() {
   const instance = findInstance(instances.data, instanceRef);
   const [range, setRange] = useState<Range>("7d");
   const queryClient = useQueryClient();
+  const navigate = useNavigate();
 
   const options = observeOverviewOptions({ path: { instance: instanceRef }, query: { range } });
   const overview = useQuery({
@@ -342,19 +455,40 @@ export function HomePage() {
   const data = overview.data;
   const counts = data?.counts;
   const unavailable = data?.unavailable ?? {};
+  const busy = overview.isFetching || refresh.isPending;
+  const total = counts ? (counts.agents ?? 0) + (counts.teams ?? 0) + (counts.workflows ?? 0) : undefined;
 
   return (
-    <div className="mx-auto flex w-full max-w-[1320px] flex-col gap-6 px-8 pt-6 pb-10">
-      <div className="flex flex-wrap items-start justify-between gap-4">
-        <div className="flex flex-col gap-1">
-          <h1 className="text-[22px] font-semibold tracking-tight">Overview</h1>
-          <p className="text-[13px] text-fg-secondary">
-            {counts
-              ? `${plural(counts.agents ?? 0, "agent", "agents")} · ${plural(counts.teams ?? 0, "agent team", "agent teams")} · ${plural(counts.workflows ?? 0, "workflow", "workflows")} on ${instance?.display_name ?? instanceRef}`
-              : (instance?.display_name ?? instanceRef)}
-          </p>
-        </div>
-        <div className="flex items-center gap-2">
+    <div className="mx-auto flex w-full max-w-[1320px] flex-col gap-6 px-6 pt-6 pb-10">
+      <PageActions>
+        <Button
+          variant="outline"
+          size="32"
+          className="w-8 px-0"
+          aria-label="Refresh"
+          disabled={busy}
+          onClick={() => {
+            refresh.mutate();
+          }}
+        >
+          <RefreshCw className={busy ? "animate-spin" : undefined} aria-hidden />
+        </Button>
+        <Button asChild variant="primary" size="32">
+          <Link to={scoped(instanceRef, "studio/agents")}>
+            <Plus aria-hidden />
+            New agent
+          </Link>
+        </Button>
+      </PageActions>
+
+      <PageIntro
+        title="Overview"
+        meta={
+          counts
+            ? `${plural(counts.agents ?? 0, "agent", "agents")} · ${plural(counts.teams ?? 0, "agent team", "agent teams")} · ${plural(counts.workflows ?? 0, "workflow", "workflows")} on ${instance?.display_name ?? instanceRef}`
+            : (instance?.display_name ?? instanceRef)
+        }
+        actions={
           <Select
             value={range}
             onValueChange={(value) => {
@@ -372,28 +506,8 @@ export function HomePage() {
               ))}
             </SelectContent>
           </Select>
-          <Button
-            variant="icon"
-            size="32"
-            aria-label="Refresh"
-            disabled={overview.isFetching || refresh.isPending}
-            onClick={() => {
-              refresh.mutate();
-            }}
-          >
-            <RefreshCw
-              className={overview.isFetching || refresh.isPending ? "animate-spin" : undefined}
-              aria-hidden
-            />
-          </Button>
-          <Button asChild variant="outline" size="32">
-            <Link to={scoped(instanceRef, "studio/agents")}>Open Studio</Link>
-          </Button>
-          <Button asChild variant="primary" size="32">
-            <Link to={scoped(instanceRef, "studio/agents")}>New agent</Link>
-          </Button>
-        </div>
-      </div>
+        }
+      />
 
       <GetStarted instance={instanceRef} />
 
@@ -411,6 +525,67 @@ export function HomePage() {
             instance={instanceRef}
             loading={overview.isPending}
           />
+
+          <div className="flex flex-wrap gap-6">
+            <Panel
+              title={TABLE_TITLE}
+              padded={false}
+              className="flex-[2_1_560px]"
+              action={
+                data?.primitives ? (
+                  <Link to={scoped(instanceRef, "studio/agents")} data-link className={LINK}>
+                    Show all {formatCount(Math.max(total ?? 0, data.primitives.length))}
+                  </Link>
+                ) : undefined
+              }
+            >
+              {overview.isPending ? (
+                <div className="px-4 pb-4">
+                  <LoadingRows rows={5} label="Loading agents, agent teams and workflows" />
+                </div>
+              ) : data?.primitives ? (
+                <div className="border-t border-border-subtle">
+                  <DataTable
+                    label={`${TABLE_TITLE} by runs in the ${RANGE_LABEL[range].toLowerCase()}`}
+                    bordered={false}
+                    columns={primitiveColumns(instanceRef, range)}
+                    rows={data.primitives.slice(0, 8)}
+                    rowKey={(row) => `${row.type}:${row.id}`}
+                    onRowClick={(row) => {
+                      void navigate({ to: primitiveHref(instanceRef, row) });
+                    }}
+                    empty={
+                      <EmptyState title="No agents, agent teams or workflows on this instance yet">
+                        Register one in the runtime&apos;s code, or build one in Studio.
+                      </EmptyState>
+                    }
+                  />
+                </div>
+              ) : (
+                <div className="px-4 pb-4">
+                  <Unavailable reason={unavailable.primitives} />
+                </div>
+              )}
+            </Panel>
+            <Panel
+              title="Recent activity"
+              className="flex-[1_1_300px]"
+              action={
+                <Link to="/access/audit" data-link className={LINK}>
+                  Audit log
+                </Link>
+              }
+            >
+              {overview.isPending ? (
+                <LoadingRows rows={4} label="Loading activity" />
+              ) : data?.activity ? (
+                <Activity items={data.activity} />
+              ) : (
+                <Unavailable reason={unavailable.activity} />
+              )}
+            </Panel>
+          </div>
+
           <Kpis overview={data} range={range} />
           {data?.sampled && (
             <p className="-mt-3 text-[12px] text-fg-muted">
@@ -419,8 +594,8 @@ export function HomePage() {
             </p>
           )}
 
-          <div className="grid gap-4 lg:grid-cols-[2fr_1fr]">
-            <Card title="Runs per day">
+          <div className="grid gap-6 lg:grid-cols-[2fr_1fr]">
+            <Panel title="Runs per day">
               {overview.isPending ? (
                 <Skeleton className="h-48" />
               ) : data?.runs_per_day ? (
@@ -441,10 +616,14 @@ export function HomePage() {
               ) : (
                 <Unavailable reason={unavailable.kpis ?? unavailable.metrics} />
               )}
-            </Card>
-            <Card
+            </Panel>
+            <Panel
               title="Model usage by runs"
-              meta={data?.model_usage ? plural(data.model_usage.length, "model", "models") : undefined}
+              action={
+                <Link to={scoped(instanceRef, "metrics")} data-link className={LINK}>
+                  Open Metrics
+                </Link>
+              }
             >
               {overview.isPending ? (
                 <LoadingRows rows={3} label="Loading model usage" />
@@ -464,70 +643,14 @@ export function HomePage() {
                   }
                 />
               )}
-              <Link
-                to={scoped(instanceRef, "metrics")}
-                className="mt-auto text-[12.5px] text-info hover:text-info-hover"
-              >
-                Open Metrics →
-              </Link>
-            </Card>
+            </Panel>
           </div>
 
-          <Card
-            title="Primitives"
-            action={
-              data?.primitives ? (
-                <Link
-                  to={scoped(instanceRef, "studio/agents")}
-                  className="text-[12.5px] text-info hover:text-info-hover"
-                >
-                  View all {data.primitives.length}
-                </Link>
-              ) : undefined
-            }
-          >
-            {overview.isPending ? (
-              <LoadingRows rows={5} label="Loading primitives" />
-            ) : data?.primitives ? (
-              <DataTable
-                label="Primitives"
-                columns={primitiveColumns(instanceRef)}
-                rows={data.primitives.slice(0, 8)}
-                rowKey={(row) => `${row.type}:${row.id}`}
-                empty={
-                  <EmptyState title="No agents, teams or workflows on this instance yet">
-                    Register one in the runtime&apos;s code, or build one in Studio.
-                  </EmptyState>
-                }
-              />
-            ) : (
-              <Unavailable reason={unavailable.primitives} />
-            )}
-          </Card>
-
-          <div className={cn("grid gap-4", assistant.available && "lg:grid-cols-[1fr_1fr]")}>
-            <Card
-              title="Recent activity"
-              action={
-                <Link to="/access/audit" className="text-[12.5px] text-info hover:text-info-hover">
-                  Audit log
-                </Link>
-              }
-            >
-              {overview.isPending ? (
-                <LoadingRows rows={4} label="Loading activity" />
-              ) : data?.activity ? (
-                <Activity items={data.activity} />
-              ) : (
-                <Unavailable reason={unavailable.activity} />
-              )}
-            </Card>
-            <AskCard
-              instance={instanceRef}
-              attention={data?.attention ?? []}
-              notice={assistant.status?.data_notice}
-            />
-          </div>
+          <AskSection
+            instance={instanceRef}
+            attention={data?.attention ?? []}
+            notice={assistant.status?.data_notice}
+          />
         </>
       )}
     </div>

@@ -17,6 +17,7 @@ import {
   Pause,
   Plus,
   Repeat,
+  Snowflake,
   Split,
   Trash2,
   Users,
@@ -212,17 +213,37 @@ const STATUS_TEXT: Record<Exclude<WorkflowNodeStatus, "idle">, string> = {
   skipped: "skipped",
 };
 
-/** "✓ 1.1 s", "Running", "Waiting", "Failed", "Skipped", or the idle meta ("avg 1.1 s"). */
+// Only single-step runs read frozen outputs: a full test run still runs every step, so the hint says so.
+export const FROZEN_HINT = "Reuses its last output when a later step runs on its own";
+
+/** "Frozen": the step reuses its last output instead of running. */
+export function FrozenBadge({ className }: { className?: string }) {
+  return (
+    <span
+      title={FROZEN_HINT}
+      className={cn("inline-flex shrink-0 items-center gap-1 text-[12px] text-entity-workflow", className)}
+    >
+      <Snowflake aria-hidden className="size-3.5" strokeWidth={1.5} />
+      Frozen
+    </span>
+  );
+}
+
+/** "✓ 1.1 s", "Running", "Waiting", "Failed", "Skipped", "Frozen", or the idle meta ("avg 1.1 s"). */
 export function StatusBadge({
   status,
   time,
   meta,
+  frozen = false,
 }: {
   status: WorkflowNodeStatus;
   time?: string | undefined;
   meta?: string | undefined;
+  /** A frozen step shows "Frozen" unless it's running on its own right now. */
+  frozen?: boolean | undefined;
 }) {
   const base = "inline-flex shrink-0 items-center gap-1 text-[11px]";
+  if (frozen && status !== "running") return <FrozenBadge />;
   switch (status) {
     case "done":
       return (
@@ -379,6 +400,8 @@ export type FlowNodeFrameProps = {
   status?: WorkflowNodeStatus;
   /** The last run's duration, shown with a done status. */
   time?: string | undefined;
+  /** Reuses its last output instead of running. */
+  frozen?: boolean | undefined;
   problems?: number;
   selected?: boolean;
   onSelect?: () => void;
@@ -400,6 +423,7 @@ export function FlowNodeFrame({
   meta,
   status = "idle",
   time,
+  frozen = false,
   problems = 0,
   selected = false,
   onSelect,
@@ -411,6 +435,7 @@ export function FlowNodeFrame({
   const descriptionId = useId();
   const details = [
     chip,
+    frozen ? "frozen, reuses its last output" : undefined,
     status !== "idle" ? STATUS_TEXT[status] : undefined,
     problems ? `${String(problems)} problem${problems === 1 ? "" : "s"}` : undefined,
     meta,
@@ -419,6 +444,7 @@ export function FlowNodeFrame({
     <div
       data-slot="node-card"
       data-status={status}
+      data-frozen={frozen || undefined}
       className={cn(
         "rounded-card border bg-surface-raised shadow-[0_8px_22px_rgb(0_0_0/0.35)] transition-[border-color,box-shadow]",
         selected
@@ -451,7 +477,7 @@ export function FlowNodeFrame({
             {problems}
           </span>
         )}
-        <StatusBadge status={status} time={time} meta={meta} />
+        <StatusBadge status={status} time={time} meta={meta} frozen={frozen} />
         {actions}
       </div>
       {rows.map((row, index) => (
@@ -789,5 +815,121 @@ export function PaletteItem({
         )}
       </span>
     </button>
+  );
+}
+
+// ---------------------------------------------------------------- the Steps view
+
+const EXECUTOR_STEP_LABELS: Record<ExecutorKind, string> = {
+  agent: "Agent step",
+  team: "Agent team step",
+  workflow: "Workflow step",
+  function: "Function step",
+};
+
+/** What a node is called in the Steps view: "Agent step", "Router", "Parallel"… */
+export function stepKindLabel(type: WorkflowNodeType, executor?: ExecutorKind): string {
+  if (type === "Step") return executor ? EXECUTOR_STEP_LABELS[executor] : "Step";
+  return type;
+}
+
+/** Start or End of the vertical flow. */
+export function FlowPill({ children }: { children: ReactNode }) {
+  return (
+    <span
+      data-slot="flow-pill"
+      className="inline-flex h-8 items-center rounded-full border border-border-input bg-surface px-4 text-[13px] text-fg-secondary"
+    >
+      {children}
+    </span>
+  );
+}
+
+/** A step in the Steps view: its kind, its name and what it runs (or its check), with its run status. */
+export function StepCard({
+  type,
+  executor,
+  title,
+  detail,
+  status = "idle",
+  time,
+  frozen = false,
+  problems = 0,
+  selected = false,
+  onSelect,
+  actions,
+  width = 240,
+  className,
+}: {
+  type: WorkflowNodeType;
+  executor?: ExecutorKind | undefined;
+  title: string;
+  /** The agent it runs, a CEL preview… (monospace). */
+  detail?: string | undefined;
+  status?: WorkflowNodeStatus;
+  time?: string | undefined;
+  frozen?: boolean | undefined;
+  problems?: number;
+  selected?: boolean;
+  onSelect?: () => void;
+  /** Buttons next to the status (run on its own…), outside the select button. */
+  actions?: ReactNode;
+  width?: number;
+  className?: string;
+}) {
+  const kind = stepKindLabel(type, executor);
+  const descriptionId = useId();
+  const details = [
+    detail,
+    frozen ? "frozen, reuses its last output" : undefined,
+    status !== "idle" ? STATUS_TEXT[status] : undefined,
+    problems ? `${String(problems)} problem${problems === 1 ? "" : "s"}` : undefined,
+  ].filter(Boolean);
+  return (
+    <div
+      data-slot="step-card"
+      data-status={status}
+      data-frozen={frozen || undefined}
+      className={cn(
+        "relative flex flex-col gap-2 rounded-card border p-3 transition-[border-color,background-color]",
+        selected
+          ? "border-accent bg-surface-raised"
+          : "border-border-input bg-surface hover:border-border-dashed",
+        status === "running" && !selected && "border-info",
+        status === "failed" && !selected && "border-danger",
+        className,
+      )}
+      style={{ width }}
+    >
+      <span className="flex items-center gap-2">
+        <WorkflowGlyph type={type} executor={executor} size={20} />
+        <span className="text-[12px] text-fg-muted">{kind}</span>
+        <span className="flex-1" />
+        {problems > 0 && (
+          <span aria-hidden className="inline-flex items-center gap-1 text-[11px] text-danger">
+            <AlertTriangle className="size-3" />
+            {problems}
+          </span>
+        )}
+        <StatusBadge status={status} time={time} frozen={frozen} />
+        {actions}
+      </span>
+      <button
+        type="button"
+        aria-label={`${kind} ${title || "Untitled"}`}
+        aria-pressed={selected}
+        aria-describedby={details.length > 0 ? descriptionId : undefined}
+        onClick={onSelect}
+        className="min-w-0 cursor-pointer truncate rounded-type border-0 bg-transparent p-0 text-left text-[14px] font-medium text-fg after:absolute after:inset-0 after:content-[''] focus-visible:ring-1 focus-visible:ring-accent focus-visible:outline-none"
+      >
+        {title || "Untitled"}
+      </button>
+      {detail && <span className="truncate font-mono text-[12px] text-fg-secondary">{detail}</span>}
+      {details.length > 0 && (
+        <span id={descriptionId} hidden>
+          {details.join(", ")}
+        </span>
+      )}
+    </div>
   );
 }

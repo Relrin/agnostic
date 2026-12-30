@@ -57,7 +57,9 @@ import {
   SheetTitle,
   Tour,
   useMinWidth,
+  PageActions,
   type AttachmentRule,
+  type SessionListItem,
   type TourStep,
 } from "@agnostic/ui";
 import { useQueryClient } from "@tanstack/react-query";
@@ -108,6 +110,13 @@ const TOUR: TourStep[] = [
     body: "Every conversation is a session on the instance. Open one to continue it, or start a new session.",
   },
 ];
+
+/** The session's status when it needs someone ("Paused"); a finished session shows none. */
+function attentionStatus(state: Record<string, unknown> | null | undefined): string | undefined {
+  const status = state?.status;
+  if (typeof status !== "string") return undefined;
+  return ["paused", "error", "failed", "running"].includes(status.toLowerCase()) ? status : undefined;
+}
 
 function isFamily(value: string | undefined): value is RunFamily {
   return value === "agents" || value === "teams" || value === "workflows";
@@ -319,7 +328,7 @@ export function ChatPage() {
   const streaming = latest !== undefined;
 
   const groups = useMemo(() => {
-    const byGroup = new Map<string, { id: string; name: string; meta: string }[]>();
+    const byGroup = new Map<string, SessionListItem[]>();
     for (const item of sessions.data?.data ?? []) {
       const when = toDate(item.updated_at ?? item.created_at) ?? new Date(0);
       const label = dayGroup(when);
@@ -327,7 +336,8 @@ export function ChatPage() {
       list.push({
         id: item.session_id,
         name: item.session_name || item.session_id,
-        meta: `${item.user_id ?? "—"} · ${formatRelative(when)}`,
+        status: attentionStatus(item.session_state),
+        meta: formatRelative(when),
       });
       byGroup.set(label, list);
     }
@@ -404,7 +414,7 @@ export function ChatPage() {
           }}
           footer={
             groups.length === 0 ? (
-              <p className="px-2 text-[12.5px] text-fg-muted">
+              <p className="px-3 text-[13px] text-fg-muted">
                 {deferredSearch ? "No sessions match." : "No sessions yet. Send a message to start one."}
               </p>
             ) : undefined
@@ -418,11 +428,25 @@ export function ChatPage() {
     <div className="flex h-full min-h-0 flex-col">
       <h1 className="sr-only">{componentName ? `Chat with ${componentName}` : "Chat"}</h1>
       <Tour label="Chat" steps={TOUR} open={tour.open && componentId !== undefined} onEnd={tour.close} />
+      <PageActions>
+        <Button
+          variant="primary"
+          size="32"
+          disabled={!componentId}
+          onClick={() => {
+            setPendingKey(undefined);
+            if (componentId) void navigate({ to: chatPath(instanceRef, family, componentId) });
+          }}
+        >
+          <Plus aria-hidden />
+          New session
+        </Button>
+      </PageActions>
       <div
         role="toolbar"
         aria-label="Chat target"
         data-tour="chat-target"
-        className="flex flex-wrap items-center gap-2 border-b border-border-subtle px-6 py-2.5"
+        className="flex flex-wrap items-center gap-2 border-b border-border-subtle px-6 py-2"
       >
         {!sessionsBeside && (
           <Button
@@ -495,6 +519,7 @@ export function ChatPage() {
           <Button
             variant="outline"
             size="32"
+            className="aria-pressed:bg-track"
             aria-pressed={detailsBeside ? showDetails : detailsSheet}
             disabled={!sessionId}
             onClick={() => {
@@ -504,18 +529,6 @@ export function ChatPage() {
           >
             <PanelRight aria-hidden />
             Session details
-          </Button>
-          <Button
-            variant="primary"
-            size="32"
-            disabled={!componentId}
-            onClick={() => {
-              setPendingKey(undefined);
-              if (componentId) void navigate({ to: chatPath(instanceRef, family, componentId) });
-            }}
-          >
-            <Plus aria-hidden />
-            New session
           </Button>
         </div>
       </div>
@@ -543,14 +556,14 @@ export function ChatPage() {
           {sessionsBeside ? (
             <div
               data-tour="chat-sessions"
-              className="flex w-64 shrink-0 flex-col border-r border-border-subtle px-3 py-3"
+              className="flex w-64 shrink-0 flex-col border-r border-border-subtle p-3"
             >
               {sessionList}
             </div>
           ) : (
             <Sheet open={sessionsSheet} onOpenChange={setSessionsSheet}>
               <SheetContent side="left" className="w-[min(320px,100%)]">
-                <SheetTitle className="text-[14px] font-semibold">Sessions</SheetTitle>
+                <SheetTitle className="text-[16px] font-medium">Sessions</SheetTitle>
                 <SheetDescription className="sr-only">
                   Earlier conversations with {componentName}
                 </SheetDescription>

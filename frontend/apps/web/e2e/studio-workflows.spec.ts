@@ -220,13 +220,13 @@ test.describe("workflow builder", () => {
   test("draws the ticket router, inserts a step and lights steps up during a test run", async ({ page }) => {
     await stubApi(page);
     await stubStudio(page, ticketRouter());
-    await page.goto("/i/staging-agentos/studio/workflows/ticket-router");
+    await page.goto("/i/staging-agentos/studio/workflows/ticket-router?view=graph");
 
     const board = canvas(page);
     await expect(board.getByRole("button", { name: /^Step Classify ticket/ })).toBeVisible();
     await expect(board.getByRole("button", { name: /^Router Route by category/ })).toBeVisible();
     await expect(board.getByText("Draft & review").first()).toBeVisible();
-    await expect(page.getByText("12 steps · valid")).toBeVisible();
+    await expect(page.getByRole("button", { name: "Valid: 12 steps · valid" })).toBeVisible();
 
     await board.getByRole("button", { name: "Insert step here" }).first().click();
     const inserted = board.getByRole("button", { name: "Step Step", exact: true });
@@ -251,10 +251,23 @@ test.describe("workflow builder", () => {
     );
   });
 
-  test("the code view highlights the selected router", async ({ page }) => {
+  test("the Steps view reads the workflow top to bottom and inserts on a connector", async ({ page }) => {
     await stubApi(page);
     await stubStudio(page, ticketRouter());
     await page.goto("/i/staging-agentos/studio/workflows/ticket-router");
+    const steps = page.getByRole("region", { name: "Workflow steps" });
+    await expect(steps.getByRole("button", { name: "Agent step Classify ticket" })).toBeVisible();
+    await expect(steps.getByRole("region", { name: "Parallel Investigate" })).toBeVisible();
+    await expect(steps.getByRole("region", { name: "Loop Draft & review" })).toBeVisible();
+    await steps.getByRole("button", { name: "Insert step here" }).first().click();
+    await expect(steps.getByRole("button", { name: "Step Step", exact: true })).toBeVisible();
+    await expect(page.getByRole("complementary", { name: "Step properties" })).toContainText("Parameters");
+  });
+
+  test("the code view highlights the selected router", async ({ page }) => {
+    await stubApi(page);
+    await stubStudio(page, ticketRouter());
+    await page.goto("/i/staging-agentos/studio/workflows/ticket-router?view=graph");
     await canvas(page)
       .getByRole("button", { name: /^Router Route by category/ })
       .click();
@@ -270,7 +283,7 @@ test.describe("workflow builder", () => {
   test("a 200-step workflow pans and zooms within the frame budget", async ({ page }) => {
     await stubApi(page);
     await stubStudio(page, twoHundred());
-    await page.goto("/i/staging-agentos/studio/workflows/ticket-router");
+    await page.goto("/i/staging-agentos/studio/workflows/ticket-router?view=graph");
     const board = canvas(page);
     await expect(board.getByRole("button", { name: /^Router Route 0/ })).toBeVisible({ timeout: 15_000 });
     const box = await board.boundingBox();

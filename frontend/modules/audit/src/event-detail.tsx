@@ -1,5 +1,6 @@
-// The event aside: decision, the action and a one-sentence summary, the request's fields, what changed, why a
-// denial happened (and, for admins or the person denied, a way to temporary access), and deep links.
+// The event aside, docked beside the list: a "Denied" chip, the action, a one-sentence summary and deep links up
+// top; then why a denial happened (with, for admins or the person denied, a way to temporary access), the
+// request's fields, and what changed.
 import {
   accessExplain,
   auditGetEventOptions,
@@ -15,6 +16,7 @@ import {
   Avatar,
   Badge,
   Button,
+  DetailAside,
   ErrorState,
   JsonView,
   KeyValueList,
@@ -24,7 +26,7 @@ import {
 } from "@agnostic/ui";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { ArrowUpRight, X } from "lucide-react";
+import { ArrowUpRight } from "lucide-react";
 import { useId, useState, type ReactNode } from "react";
 
 import { AccessDialog, type AccessMode } from "./access-dialog";
@@ -38,28 +40,19 @@ import {
   scopesToGrant,
 } from "./audit-api";
 
-const ASIDE =
-  "flex w-[460px] max-w-full shrink-0 flex-col gap-5 overflow-y-auto border-l border-border-subtle p-5";
-
 /** Granting temporary access needs the same scope as editing bindings. */
 const GRANT_SCOPE = "org:roles:write";
 
 function Section({ title, children, className }: { title: string; children: ReactNode; className?: string }) {
   const id = useId();
   return (
-    <section aria-labelledby={id} className={cn("flex flex-col gap-2.5", className)}>
-      <h3 id={id} className="text-[13px] font-semibold">
+    <section aria-labelledby={id} className={cn("flex flex-col gap-2", className)}>
+      <h3 id={id} className="text-[14px] font-medium">
         {title}
       </h3>
       {children}
     </section>
   );
-}
-
-export function DecisionBadge({ decision }: { decision: AuditEventOut["decision"] }) {
-  if (decision === "allowed") return <Badge tone="success">ALLOWED</Badge>;
-  if (decision === "denied") return <Badge tone="danger">DENIED</Badge>;
-  return <Badge tone="muted">RECORDED</Badge>;
 }
 
 function DiffSection({ event }: { event: AuditEventOut }) {
@@ -70,7 +63,7 @@ function DiffSection({ event }: { event: AuditEventOut }) {
   const instance = event.instance_id ?? instances.data?.[0]?.id;
   return (
     <Section title={view.title ?? "Changes"}>
-      <div className="rounded-tile border border-border-subtle bg-surface px-3.5 py-3">
+      <div className="rounded-control border border-border-subtle bg-inset px-3 py-2">
         {view.kind === "lines" ? (
           <ScopeDiff lines={view.lines} label={view.title ?? "Changes"} />
         ) : view.kind === "args" ? (
@@ -143,17 +136,17 @@ function WhyDenied({ event, instanceName }: { event: AuditEventOut; instanceName
           instanceName ? ` on ${instanceName}` : ""
         }.`);
 
+  const headingId = useId();
   return (
-    <section
-      aria-label="Why it was denied"
-      className="flex flex-col gap-2 rounded-tile border border-danger/35 bg-danger/5 px-3.5 py-3 text-[13px]"
-    >
-      <h3 className="font-semibold text-fg">Why it was denied</h3>
+    <section aria-labelledby={headingId} className="flex flex-col gap-2 text-[13px]">
+      <h3 id={headingId} className="text-[14px] font-medium">
+        Why it was denied
+      </h3>
       {reason ? (
-        <p className="text-fg-secondary">
+        <p className="text-fg">
           {reason.split("`").map((part, index) =>
             index % 2 === 1 ? (
-              <code key={index} className="font-mono text-[12px] text-fg">
+              <code key={index} className="font-mono text-[12px]">
                 {part}
               </code>
             ) : (
@@ -167,7 +160,7 @@ function WhyDenied({ event, instanceName }: { event: AuditEventOut; instanceName
       {alternatives.length > 0 && (
         <div className="flex flex-col gap-1">
           <span className="text-[12px] text-fg-muted">It would be allowed with</span>
-          <ul aria-label="Would be allowed with" className="flex flex-col gap-0.5 text-[12.5px]">
+          <ul aria-label="Would be allowed with" className="flex flex-col gap-0.5">
             {alternatives.map((alternative) => (
               <li key={`${alternative.kind}:${alternative.label}`} className="text-fg-secondary">
                 {alternative.label}
@@ -179,7 +172,7 @@ function WhyDenied({ event, instanceName }: { event: AuditEventOut; instanceName
       {offer && (
         <div className="pt-1">
           <Button
-            variant={offer === "grant" ? "primary" : "secondary"}
+            variant="subtle"
             size="32"
             onClick={() => {
               setMode(offer);
@@ -218,27 +211,44 @@ function ActorValue({ event }: { event: AuditEventOut }) {
       <span className="min-w-0">
         <span className={cn("block", machine && "font-mono text-[12px]")}>{event.actor.display}</span>
         {event.actor.id !== event.actor.display && (
-          <span className="block font-mono text-[11.5px] text-fg-muted">{event.actor.id}</span>
+          <span className="block font-mono text-[12px] text-fg-muted">{event.actor.id}</span>
         )}
       </span>
     </span>
   );
 }
 
-function DetailBody({
-  event,
-  instance,
-  onClose,
-}: {
-  event: AuditEventOut;
-  instance: InstanceOut | undefined;
-  onClose: () => void;
-}) {
-  const instanceName = instance?.slug ?? event.instance_id ?? undefined;
+/** Chip, action, summary and links: what the event was, before any of its detail. */
+function EventHeader({ event, instance }: { event: AuditEventOut; instance: InstanceOut | undefined }) {
   const links = eventLinks(event, instance?.slug);
+  return (
+    <>
+      {event.decision === "denied" && (
+        <Badge tone="danger" className="self-start">
+          Denied
+        </Badge>
+      )}
+      <h2 className="font-mono text-[16px] font-medium break-all">{event.action}</h2>
+      <p className="text-[13px] text-fg-secondary">{event.summary}</p>
+      {links.length > 0 && (
+        <nav aria-label="Related" className="flex flex-wrap gap-x-3 gap-y-1 text-[13px]">
+          {links.map((link) => (
+            <Link key={link.key} to={link.to} search={link.search} className="inline-flex items-center gap-1">
+              {link.label}
+              <ArrowUpRight className="size-3.5" aria-hidden />
+            </Link>
+          ))}
+        </nav>
+      )}
+    </>
+  );
+}
+
+function EventBody({ event, instance }: { event: AuditEventOut; instance: InstanceOut | undefined }) {
+  const instanceName = instance?.slug ?? event.instance_id ?? undefined;
   const fields = [
-    { key: "time", label: "Time", value: event.occurred_at, mono: true },
-    { key: "request", label: "Request id", value: event.request_id ?? "—", mono: true },
+    { key: "time", label: "Time (UTC)", value: event.occurred_at, mono: true },
+    { key: "request", label: "Request ID", value: event.request_id ?? "—", mono: true },
     { key: "actor", label: "Actor", value: <ActorValue event={event} /> },
     { key: "via", label: "Via", value: event.via },
     { key: "ip", label: "IP", value: event.ip ?? "—", mono: true },
@@ -250,7 +260,7 @@ function DetailBody({
         <>
           {SOURCE_LABELS[event.source]}
           {event.source_event_id && (
-            <span className="block font-mono text-[11.5px] text-fg-muted">{event.source_event_id}</span>
+            <span className="block font-mono text-[12px] text-fg-muted">{event.source_event_id}</span>
           )}
         </>
       ),
@@ -261,7 +271,7 @@ function DetailBody({
       value: event.resource_display ?? event.resource_id ?? "—",
       mono: true,
     },
-    { key: "where", label: "Where", value: instanceName ?? "org", mono: true },
+    { key: "where", label: "Instance", value: instanceName ?? "org", mono: true },
     ...(event.scope_checked
       ? [{ key: "scope", label: "Scope checked", value: event.scope_checked, mono: true }]
       : []),
@@ -272,60 +282,29 @@ function DetailBody({
   ];
 
   return (
-    <>
-      <header className="flex flex-col gap-2">
-        <div className="flex items-center justify-between gap-2">
-          <DecisionBadge decision={event.decision} />
-          <Button variant="icon" size="28" aria-label="Close event" onClick={onClose}>
-            <X aria-hidden />
-          </Button>
-        </div>
-        <h2 className="font-mono text-[17px] font-semibold break-all">{event.action}</h2>
-        <p className="text-[13px] text-fg-secondary">{event.summary}</p>
-      </header>
-
+    <div className="flex flex-col gap-6">
+      {event.decision === "denied" && <WhyDenied event={event} instanceName={instanceName} />}
       <KeyValueList
-        className="grid-cols-[110px_1fr]"
+        className="grid-cols-[110px_minmax(0,1fr)] gap-x-3 text-[13px]"
         items={fields.map((field) => ({ ...field, value: field.value ?? "—" }))}
       />
-
       <DiffSection event={event} />
-
-      {event.decision === "denied" && <WhyDenied event={event} instanceName={instanceName} />}
-
-      {links.length > 0 && (
-        <nav aria-label="Related" className="flex flex-wrap gap-x-4 gap-y-1.5 text-[12.5px]">
-          {links.map((link) => (
-            <Link
-              key={link.key}
-              to={link.to}
-              search={link.search}
-              className="inline-flex items-center gap-1 text-info hover:text-info-hover"
-            >
-              {link.label}
-              <ArrowUpRight className="size-3.5" aria-hidden />
-            </Link>
-          ))}
-        </nav>
-      )}
-    </>
+    </div>
   );
 }
 
-/** The aside for `?event=`: from the loaded page when it's there, `GET /audit/events/{id}` otherwise. */
+/** The aside for the selected event: from the loaded page when it's there, `GET /audit/events/{id}` otherwise. */
 export function EventDetail({
   eventId,
   loaded,
   listSettled,
   instances,
-  onClose,
 }: {
   eventId: string;
   loaded: AuditEventOut | undefined;
   /** The list has answered: an event that isn't on the loaded pages is fetched on its own. */
   listSettled: boolean;
   instances: readonly InstanceOut[] | undefined;
-  onClose: () => void;
 }) {
   const fetched = useQuery({
     ...withQueryFn(auditGetEventOptions({ path: { event_id: eventId } })),
@@ -333,22 +312,23 @@ export function EventDetail({
   });
   const event = loaded ?? fetched.data;
   const instance = event?.instance_id ? instances?.find((item) => item.id === event.instance_id) : undefined;
+  // One aside for loading and loaded, so it keeps its place (and anything holding on to it) as the event arrives.
   return (
-    <aside aria-label="Event details" aria-busy={!event && fetched.isPending} className={ASIDE}>
+    <DetailAside
+      label="Event details"
+      header={event ? <EventHeader event={event} instance={instance} /> : undefined}
+    >
       {event ? (
-        <DetailBody event={event} instance={instance} onClose={onClose} />
-      ) : fetched.isError && listSettled ? (
-        <>
-          <div className="flex justify-end">
-            <Button variant="icon" size="28" aria-label="Close event" onClick={onClose}>
-              <X aria-hidden />
-            </Button>
-          </div>
-          <ErrorState {...describeError(fetched.error)} onRetry={() => void fetched.refetch()} />
-        </>
+        <EventBody event={event} instance={instance} />
       ) : (
-        <LoadingRows rows={6} label="Loading event" />
+        <div aria-busy={fetched.isPending}>
+          {fetched.isError && listSettled ? (
+            <ErrorState {...describeError(fetched.error)} onRetry={() => void fetched.refetch()} />
+          ) : (
+            <LoadingRows rows={6} label="Loading event" />
+          )}
+        </div>
       )}
-    </aside>
+    </DetailAside>
   );
 }

@@ -46,7 +46,9 @@ describe("EvalsPage", () => {
     expect(screen.getByText("Showing 5 of 5 · v3 → v4 draft · below 7: 1 → 2")).toBeInTheDocument();
     const cases = screen.getByRole("table", { name: "Cases" });
     expect(within(cases).getByText("9 → 3")).toBeInTheDocument();
-    expect(within(cases).getByText("6 → 10")).toHaveClass("text-accent");
+    expect(within(cases).getByText("6 → 10")).toHaveClass("text-success");
+    for (const title of ["Version", "Runs", "Average", "Min", "Max", "Std dev"])
+      expect(within(stats).getByRole("columnheader", { name: title })).toBeInTheDocument();
     expect(
       screen.getByText("v4 draft fixes case 5 but regresses cases 2 and 3 (9 → 3, 10 → 4) compared with v3."),
     ).toBeInTheDocument();
@@ -77,7 +79,9 @@ describe("EvalsPage", () => {
       http.get(`${API}/instances/:instance/eval-gates`, () => HttpResponse.json([])),
     );
     renderPage(EvalsPage, { path: "/i/$instance/evals", url: URL });
-    const toggle = await screen.findByRole("switch", { name: "Gate publish on this eval" });
+    const toggle = await screen.findByRole("switch", {
+      name: "Require this eval to pass before publishing",
+    });
     expect(toggle).toHaveAttribute("aria-checked", "false");
     await user.click(toggle);
     await waitFor(() => {
@@ -93,7 +97,7 @@ describe("EvalsPage", () => {
   it("opens the new evaluation panel with the cost preview", async () => {
     const user = userEvent.setup();
     renderPage(EvalsPage, { path: "/i/$instance/evals", url: "/i/prod-agentos/evals" });
-    await user.click(await screen.findByRole("button", { name: "Run evaluation" }));
+    await user.click(await screen.findByRole("button", { name: "New evaluation" }));
     const panel = await screen.findByRole("region", { name: "New evaluation" });
     expect(await within(panel).findByText(/5 runs of the current version/)).toBeInTheDocument();
     expect(within(panel).getByRole("radio", { name: /Agent as judge/ })).toBeInTheDocument();

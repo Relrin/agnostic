@@ -4,6 +4,7 @@
   "references": [
     { "path": "../../packages/ui" },
     { "path": "../../packages/core" },
+    { "path": "../../packages/editor" },
     { "path": "../../packages/api" },
     { "path": "../../packages/testing" }
   ]

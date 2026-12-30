@@ -13,42 +13,41 @@ import {
 } from "@agnostic/core";
 import {
   Button,
-  Callout,
   DataTable,
   EmptyState,
   ErrorState,
   Input,
+  KindLabel,
   LoadingRows,
+  PageActions,
+  PageIntro,
   Pager,
   SegmentedControl,
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
+  StatusPill,
   type Column,
+  MenuFilter,
+  TextFilter,
 } from "@agnostic/ui";
 import { skipToken, useQuery } from "@tanstack/react-query";
 import { Link, useNavigate, useParams, useSearch } from "@tanstack/react-router";
-import { Lock, RefreshCw, Search } from "lucide-react";
+import { ArrowDown, ArrowUp, Lock, RefreshCw, Search } from "lucide-react";
 import { useDeferredValue, useState } from "react";
 
 import { SessionDetailPanel, TABS, type Tab } from "./session-detail";
 
 type TypeFilter = "all" | "agent" | "team" | "workflow";
-type Sort = "updated" | "created" | "created_asc";
+type Sort = "updated" | "updated_asc";
 type Row = AgentOS.SessionSchema;
 
 const TYPES: readonly { value: TypeFilter; label: string }[] = [
   { value: "all", label: "All" },
   { value: "agent", label: "Agent" },
-  { value: "team", label: "Team" },
+  { value: "team", label: "Agent team" },
   { value: "workflow", label: "Workflow" },
 ];
-const SORTS: Record<Sort, { label: string; by: string; order: "asc" | "desc" }> = {
-  updated: { label: "Updated, newest", by: "updated_at", order: "desc" },
-  created: { label: "Created, newest", by: "created_at", order: "desc" },
-  created_asc: { label: "Created, oldest", by: "created_at", order: "asc" },
+const SORTS: Record<Sort, { by: string; order: "asc" | "desc" }> = {
+  updated: { by: "updated_at", order: "desc" },
+  updated_asc: { by: "updated_at", order: "asc" },
 };
 const PAGE_SIZE = 20;
 /** AgentOS session ids are UUIDs; a pasted one is looked up directly. */
@@ -85,48 +84,125 @@ function componentOf(row: Row): string {
   return row.workflow_id ?? row.team_id ?? row.agent_id ?? "—";
 }
 
+function kindOf(row: Row): "agent" | "team" | "workflow" | undefined {
+  if (row.workflow_id) return "workflow";
+  if (row.team_id) return "team";
+  if (row.agent_id) return "agent";
+  const type = row.session_type;
+  return type === "agent" || type === "team" || type === "workflow" ? type : undefined;
+}
+
 function flag(row: Row): string | undefined {
   const state = row.session_state as { status?: unknown } | null | undefined;
   return typeof state?.status === "string" ? state.status : undefined;
 }
 
-function columns(): Column<Row>[] {
+/**
+ * The session list carries no run count, so each visible row asks for its run previews (the light listing, without
+ * run content). The answer is cached, so the detail panel and later visits reuse it.
+ */
+function RunCount({ instance, row }: { instance: string; row: Row }) {
+  const type = kindOf(row);
+  const previews = useQuery({
+    queryKey: [instance, "agentos", "run-previews", row.session_id],
+    queryFn: async () => {
+      const body = await gatewayJson<
+        AgentOS.SessionRunPreviewSchema[] | { data?: AgentOS.SessionRunPreviewSchema[] }
+      >(
+        instance,
+        `sessions/${encodeURIComponent(row.session_id)}/run-previews${type ? `?type=${type}` : ""}`,
+      );
+      return Array.isArray(body) ? body : (body.data ?? []);
+    },
+    staleTime: 30_000,
+    retry: false,
+  });
+  if (!previews.data) return <span className="text-fg-muted">—</span>;
+  // Member runs of a team carry a parent run; the session's own runs are the top-level ones.
+  return <>{formatCount(previews.data.filter((run) => !run.parent_run_id).length)}</>;
+}
+
+function SortHeader({ sort, onToggle }: { sort: Sort; onToggle: () => void }) {
+  const descending = sort === "updated";
+  const Arrow = descending ? ArrowDown : ArrowUp;
+  return (
+    <button
+      type="button"
+      title={descending ? "Sort oldest first" : "Sort newest first"}
+      onClick={onToggle}
+      className="inline-flex cursor-pointer items-center gap-1 font-medium text-fg-muted hover:text-fg"
+    >
+      Updated
+      <Arrow className="size-3.5" aria-hidden />
+      <span className="sr-only">{descending ? ", newest first" : ", oldest first"}</span>
+    </button>
+  );
+}
+
+function columns(instance: string, sort: Sort, onSort: () => void): Column<Row>[] {
   return [
     {
       id: "session",
       header: "Session",
-      cell: (row) => (
-        <div className="flex min-w-0 flex-col">
-          <span className="truncate">{row.session_name || row.session_id}</span>
-          <span className="flex items-center gap-1.5 font-mono text-[11.5px] text-fg-muted">
-            {row.session_id}
-            {flag(row) === "paused" && <span className="text-warning">paused</span>}
-            {flag(row) === "error" && <span className="text-danger">error</span>}
-          </span>
-        </div>
-      ),
+      cell: (row) => {
+        const status = flag(row);
+        return (
+          <div className="flex min-w-0 flex-col">
+            <span className="truncate font-medium">{row.session_name || row.session_id}</span>
+            <span className="flex items-center gap-3 text-[12px] text-fg-muted">
+              <code className="truncate font-mono">{row.session_id}</code>
+              {(status === "paused" || status === "error") && <StatusPill status={status} />}
+            </span>
+          </div>
+        );
+      },
     },
     {
       id: "component",
       header: "Component",
-      cell: (row) => <span className="font-mono text-[12.5px]">{componentOf(row)}</span>,
+      cell: (row) => {
+        const kind = kindOf(row);
+        return (
+          <div className="flex min-w-0 flex-col">
+            <span className="truncate font-mono text-[12px]">{componentOf(row)}</span>
+            {kind && <KindLabel kind={kind} className="font-normal" />}
+          </div>
+        );
+      },
     },
     {
       id: "user",
-      header: "user_id",
-      cell: (row) => <span className="font-mono text-[12.5px]">{row.user_id ?? "—"}</span>,
+      header: "User",
+      cell: (row) => (
+        <span className="block max-w-48 truncate font-mono text-[12px] text-fg-secondary">
+          {row.user_id ?? "—"}
+        </span>
+      ),
+    },
+    {
+      id: "runs",
+      header: "Runs",
+      align: "right",
+      cell: (row) => <RunCount instance={instance} row={row} />,
     },
     {
       id: "tokens",
       header: "Tokens",
       align: "right",
-      cell: (row) => formatCount(typeof row.total_tokens === "number" ? row.total_tokens : undefined),
+      cell: (row) => (
+        <span className="text-fg-secondary">
+          {formatCount(typeof row.total_tokens === "number" ? row.total_tokens : undefined)}
+        </span>
+      ),
     },
     {
       id: "updated",
-      header: "Updated",
+      header: <SortHeader sort={sort} onToggle={onSort} />,
+      sort: sort === "updated" ? "descending" : "ascending",
       cell: (row) => (
-        <span className="text-fg-muted">{formatRelative(row.updated_at ?? row.created_at)}</span>
+        <span className="whitespace-nowrap text-fg-secondary">
+          {formatRelative(row.updated_at ?? row.created_at)}
+        </span>
       ),
     },
   ];
@@ -206,43 +282,39 @@ export function SessionsPage() {
   const loading = looksLikeId ? byId.isPending : sessions.isPending;
   const error = looksLikeId ? byId.error : sessions.error;
   const roleLabel = me.data?.org_role ? ORG_ROLE_LABELS[me.data.org_role] : "an Instance admin";
+  // The first session stays open beside the list until another is picked, so the detail is never empty.
+  const activeId = sessionId ?? rows[0]?.session_id;
 
   return (
-    <div className="flex h-full min-h-0">
-      <div className="flex min-w-0 flex-1 flex-col gap-5 overflow-y-auto px-8 pt-6 pb-10">
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div className="flex flex-col gap-1">
-            <h1 className="text-[22px] font-semibold tracking-tight">Sessions</h1>
-            <p className="text-[13px] text-fg-secondary">
-              {meta ? `${formatCount(meta.total_count)} sessions. ` : ""}A session groups the runs that share
-              one <code className="font-mono">session_id</code>.
-            </p>
-          </div>
-          <Button
-            variant="outline"
-            size="32"
-            disabled={sessions.isFetching}
-            onClick={() => {
-              void sessions.refetch();
-            }}
-          >
-            <RefreshCw aria-hidden />
-            Refresh
-          </Button>
-        </div>
-
-        {instance?.user_isolation && (
-          <Callout tone="info" title="User isolation is on">
-            <span className="inline-flex items-start gap-1.5">
-              <Lock className="mt-0.5 size-3.5 shrink-0" aria-hidden />
-              <span>
-                User isolation is on for {instance.display_name}. Members without admin access only see
-                sessions whose <code className="font-mono">user_id</code> matches their own;{" "}
-                {isAdmin ? `you're seeing all users as ${roleLabel}.` : "you're seeing your own sessions."}
-              </span>
-            </span>
-          </Callout>
-        )}
+    <div className="flex h-full min-h-0 flex-col lg:flex-row">
+      <PageActions>
+        <Button
+          variant="icon"
+          size="32"
+          className="border border-border-subtle"
+          aria-label="Refresh sessions"
+          title="Reload sessions"
+          disabled={sessions.isFetching}
+          onClick={() => {
+            void sessions.refetch();
+          }}
+        >
+          <RefreshCw aria-hidden />
+        </Button>
+      </PageActions>
+      <section
+        aria-label="Session list"
+        className="flex min-w-0 flex-col gap-4 overflow-y-auto p-6 lg:flex-[3_1_560px]"
+      >
+        <PageIntro
+          title="Sessions"
+          meta={meta ? `${formatCount(meta.total_count)} sessions` : undefined}
+          info={
+            <>
+              A session groups the runs that share one <code className="font-mono">session_id</code>.
+            </>
+          }
+        />
 
         <div className="flex flex-wrap items-center gap-2">
           <SegmentedControl
@@ -253,15 +325,16 @@ export function SessionsPage() {
             }}
             options={TYPES}
           />
-          <div className="relative w-72">
+          <div className="relative w-full max-w-[280px] min-w-[200px] flex-1">
             <Search
-              className="pointer-events-none absolute top-2 left-2.5 size-4 text-fg-muted"
+              className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-fg-muted"
               aria-hidden
             />
             <Input
-              aria-label="Search name or session_id"
-              placeholder="Search name or session_id"
-              className="pl-8"
+              type="search"
+              aria-label="Search sessions"
+              placeholder="Search by name or session ID"
+              className="h-8 pl-8"
               value={query}
               onChange={(event) => {
                 setQuery(event.target.value);
@@ -271,52 +344,26 @@ export function SessionsPage() {
               }}
             />
           </div>
-          <Select
-            value={filters.component ?? "any"}
-            onValueChange={(value) => {
-              go({ component: value === "any" ? undefined : value, page: 1 });
-            }}
-          >
-            <SelectTrigger aria-label="Component" className="h-8 w-48">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="any">Component: Any</SelectItem>
-              {componentOptions.map((item) => (
-                <SelectItem key={`${item.family}:${item.id}`} value={item.id}>
-                  {item.id}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-          <Input
-            aria-label="User"
-            placeholder="User: Any"
-            mono
-            className="h-8 w-40"
-            defaultValue={filters.user ?? ""}
-            onBlur={(event) => {
-              const value = event.target.value.trim();
-              if ((filters.user ?? "") !== value) go({ user: value || undefined, page: 1 });
+          <MenuFilter
+            label="Component"
+            value={filters.component}
+            options={componentOptions.map((item) => ({
+              value: item.id,
+              label: <span className="font-mono text-[12.5px]">{item.id}</span>,
+              text: item.id,
+            }))}
+            onChange={(value) => {
+              go({ component: value, page: 1 });
             }}
           />
-          <Select
-            value={filters.sort}
-            onValueChange={(value) => {
-              go({ sort: value as Sort, page: 1 });
+          <TextFilter
+            label="User"
+            value={filters.user}
+            placeholder="user_id"
+            onChange={(value) => {
+              go({ user: value, page: 1 });
             }}
-          >
-            <SelectTrigger aria-label="Sort" className="h-8 w-48">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {(Object.keys(SORTS) as Sort[]).map((value) => (
-                <SelectItem key={value} value={value}>
-                  Sort: {SORTS[value].label}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
+          />
         </div>
 
         {error ? (
@@ -344,10 +391,12 @@ export function SessionsPage() {
         ) : (
           <DataTable
             label="Sessions"
-            columns={columns()}
+            columns={columns(instanceRef, filters.sort, () => {
+              go({ sort: filters.sort === "updated" ? "updated_asc" : "updated", page: 1 });
+            })}
             rows={rows}
             rowKey={(row) => row.session_id}
-            selectedKey={sessionId}
+            selectedKey={activeId}
             onRowClick={(row) => {
               go({}, row.session_id);
             }}
@@ -372,19 +421,34 @@ export function SessionsPage() {
             }
           />
         )}
-      </div>
 
-      {sessionId && (
+        {instance?.user_isolation && (
+          <p className="flex gap-2 text-[13px] text-fg-secondary">
+            <Lock className="mt-0.5 size-4 shrink-0 text-fg-muted" aria-hidden />
+            <span>
+              User isolation is on for {instance.display_name}. Members without admin access see only their
+              own sessions;{" "}
+              {isAdmin ? `as ${roleLabel} you see all users.` : "you see only your own sessions."}
+            </span>
+          </p>
+        )}
+      </section>
+
+      {activeId && (
         <SessionDetailPanel
           instance={instanceRef}
-          sessionId={sessionId}
+          sessionId={activeId}
           tab={filters.tab}
           onTab={(tab) => {
-            go({ tab });
+            go({ tab }, activeId);
           }}
-          onClose={() => {
-            go({ tab: "chat" }, undefined);
-          }}
+          onClose={
+            sessionId
+              ? () => {
+                  go({ tab: "chat" }, undefined);
+                }
+              : undefined
+          }
           onForked={(forked) => {
             go({ tab: "chat" }, forked);
           }}

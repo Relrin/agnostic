@@ -1,11 +1,12 @@
-// Trace views: a virtualized waterfall with ticks, depth indent, error bars and ghost
-// bars from a comparison run; a tree with glyph tiles; and the span attribute table (OpenInference keys).
+// Trace views: a virtualized waterfall with ticks, depth indent, error bars and ghost bars from a comparison run;
+// a tree with coloured kind words; and the span attribute table (OpenInference keys).
 import { useState, type ReactNode } from "react";
 
 import { cn } from "../lib/cn";
 import { useDensityContext } from "../lib/density";
-import { groupDigits } from "../lib/format";
 import { ROW_HEIGHTS, niceTicks, tickLabel, visibleRange } from "../lib/virtual";
+import { KindLabel } from "../patterns/entity-kind";
+import { Badge } from "../primitives/badge";
 
 export type SpanKindName = "workflow" | "step" | "agent" | "team" | "model" | "tool" | "other";
 
@@ -23,18 +24,15 @@ export type GhostBar = { startMs: number; durationMs: number };
 
 /** Rows shown before the list scrolls. */
 const VISIBLE_ROWS = 14;
-const GLYPH: Record<SpanKindName, string> = {
-  workflow: "W",
-  step: "S",
-  agent: "A",
-  team: "T",
-  model: "M",
-  tool: "T",
-  other: "·",
-};
 
-function ms(value: number): string {
-  return value < 1_000 ? `${String(Math.round(value))} ms` : `${(value / 1_000).toFixed(1)} s`;
+/** Seconds with one decimal ("30.0 s"); two for spans under 0.1 s, which would otherwise all read "0.0 s". */
+function seconds(value: number): string {
+  return `${(value / 1_000).toFixed(value > 0 && value < 100 ? 2 : 1)} s`;
+}
+
+/** The kind word in its entity colour; spans of no known kind show none. */
+function SpanKind({ kind }: { kind: SpanKindName }) {
+  return kind === "other" ? null : <KindLabel kind={kind} className="shrink-0 font-normal" />;
 }
 
 function pct(value: number, total: number): string {
@@ -111,26 +109,26 @@ export function SpanWaterfall({
     <div role="table" aria-label={label} aria-rowcount={spans.length} className="min-w-[560px] text-[12.5px]">
       <div
         role="row"
-        className="grid grid-cols-[210px_1fr_64px] border-b border-border-subtle font-mono text-[11px] tracking-[0.04em] text-fg-muted uppercase"
+        className="grid h-8 grid-cols-[210px_1fr_72px] items-center border-b border-border-subtle text-[12px] font-medium text-fg-muted"
       >
-        <span role="columnheader" className="px-3 py-2">
+        <span role="columnheader" className="px-3">
           Span
         </span>
-        <span role="columnheader" className="relative py-2">
+        <span role="columnheader" className="relative mx-3 h-full font-normal tabular-nums">
           <span className="sr-only">Timeline</span>
           {ticks.map((tick) => (
             <span
               key={tick}
               aria-hidden
-              className="absolute -translate-x-1/2 normal-case first:translate-x-0"
+              className="absolute top-[7px] -translate-x-1/2 whitespace-nowrap first:translate-x-0"
               style={{ left: pct(tick, scale) }}
             >
               {tickLabel(tick)}
             </span>
           ))}
         </span>
-        <span role="columnheader" className="px-2 py-2 text-right">
-          ms
+        <span role="columnheader" className="pr-3 text-right">
+          Duration
         </span>
       </div>
       <VirtualRows
@@ -154,34 +152,33 @@ export function SpanWaterfall({
                 }
               }}
               className={cn(
-                "grid h-full cursor-pointer grid-cols-[210px_1fr_64px] items-center border-b border-divider-row hover:bg-surface-hover",
-                selected && "bg-accent/6",
+                "grid h-full cursor-pointer grid-cols-[210px_1fr_72px] items-center border-b border-border-subtle hover:bg-[rgb(236_237_239/0.04)] focus-visible:outline-offset-[-2px]",
+                selected && "bg-track hover:bg-track",
               )}
             >
               <span
                 role="cell"
-                className="flex min-w-0 items-baseline gap-1.5 pr-2"
+                className="flex min-w-0 items-center gap-2 pr-3"
                 style={{ paddingLeft: 12 + span.depth * 14 }}
               >
-                <span className="truncate font-mono">{span.name}</span>
-                <span className="shrink-0 text-[11px] text-fg-muted">{span.kind}</span>
+                <span className="truncate font-mono text-[12px]">{span.name}</span>
+                <SpanKind kind={span.kind} />
               </span>
-              <span role="cell" className="relative h-full">
+              <span role="cell" className="relative mx-3 h-full">
                 {ticks.map((tick) => (
                   <span
                     key={tick}
                     aria-hidden
-                    className="absolute inset-y-0 w-px bg-track"
+                    className="absolute inset-y-0 w-px bg-border-subtle"
                     style={{ left: pct(tick, scale) }}
                   />
                 ))}
                 <span
-                  title={`${span.name}: starts +${ms(span.startMs)}, ${ms(span.durationMs)}, ${span.failed ? "ERROR" : "OK"}`}
+                  title={`${span.name}: starts at +${seconds(span.startMs)}, runs ${seconds(span.durationMs)}, ${span.failed ? "error" : "OK"}`}
                   className={cn(
-                    "absolute h-2.5 min-w-0.5 rounded-bar",
+                    "absolute h-3 min-w-[3px]",
                     span.failed ? "bg-danger" : "bg-neutral-mark",
                     ghost ? "top-[20%]" : "top-1/2 -translate-y-1/2",
-                    selected && "shadow-[0_0_0_2px_var(--accent)]",
                   )}
                   style={{ left: pct(span.startMs, scale), width: pct(span.durationMs, scale) }}
                 />
@@ -189,16 +186,19 @@ export function SpanWaterfall({
                   <span
                     aria-hidden
                     data-ghost
-                    className="absolute top-[58%] h-1.5 min-w-0.5 rounded-bar border-[1.5px] border-dashed border-fg-secondary"
+                    className="absolute top-[62%] h-2 min-w-[3px] border-[1.5px] border-dashed border-fg-secondary"
                     style={{ left: pct(ghost.startMs, scale), width: pct(ghost.durationMs, scale) }}
                   />
                 )}
               </span>
               <span
                 role="cell"
-                className={cn("px-2 text-right font-mono tabular-nums", span.failed && "text-danger")}
+                className={cn(
+                  "pr-3 text-right text-[12px] tabular-nums",
+                  span.failed ? "text-danger" : "text-fg-secondary",
+                )}
               >
-                {groupDigits(Math.round(span.durationMs))}
+                {seconds(span.durationMs)}
               </span>
             </div>
           );
@@ -221,7 +221,7 @@ export function SpanTree({
 }) {
   const rowHeight = ROW_HEIGHTS[useDensityContext()].tree;
   return (
-    <div role="tree" aria-label="Span tree" className="text-[12.5px]">
+    <div role="tree" aria-label="Span tree" className="py-2 text-[13px]">
       <VirtualRows
         rows={spans}
         rowHeight={rowHeight}
@@ -243,33 +243,22 @@ export function SpanTree({
                 }
               }}
               className={cn(
-                "flex h-full cursor-pointer items-center gap-2 border-b border-divider-row pr-3 hover:bg-surface-hover",
-                selected && "bg-accent/6",
+                "flex h-full cursor-pointer items-center gap-2 pr-3.5 hover:bg-[rgb(236_237_239/0.04)] focus-visible:outline-offset-[-2px]",
+                selected && "bg-track hover:bg-track",
               )}
               style={{ paddingLeft: 14 + span.depth * 20 }}
             >
-              <span
-                aria-hidden
-                className={cn(
-                  "inline-flex size-[18px] shrink-0 items-center justify-center rounded-badge font-mono text-[10.5px] font-semibold",
-                  span.failed ? "bg-danger/14 text-danger" : "bg-surface-hover text-fg-secondary",
-                )}
-              >
-                {GLYPH[span.kind]}
-              </span>
               <span className="truncate font-mono">{span.name}</span>
-              <span className="text-[11.5px] text-fg-muted">{span.kind}</span>
+              <SpanKind kind={span.kind} />
               <span className="flex-1" />
+              {span.failed && <Badge tone="danger">Error</Badge>}
               <span
                 className={cn(
-                  "font-mono text-[11px] font-semibold",
-                  span.failed ? "text-danger" : "text-fg-muted",
+                  "w-16 shrink-0 text-right text-[12px] tabular-nums",
+                  span.failed ? "text-danger" : "text-fg-secondary",
                 )}
               >
-                {span.failed ? "ERROR" : "OK"}
-              </span>
-              <span className="w-16 text-right font-mono tabular-nums">
-                {groupDigits(Math.round(span.durationMs))}
+                {seconds(span.durationMs)}
               </span>
             </div>
           );
@@ -315,11 +304,16 @@ export function SpanAttributes({ attributes }: { attributes: Readonly<Record<str
     <table className="w-full border-collapse font-mono text-[12px]" aria-label="Span attributes">
       <tbody>
         {keys.map((key) => (
-          <tr key={key} className="border-b border-divider-row last:border-0">
-            <th scope="row" className="w-[40%] py-1.5 pr-3 text-left align-top font-normal text-fg-muted">
+          <tr key={key} className="border-t border-border-subtle first:border-0">
+            <th
+              scope="row"
+              className="w-44 py-2 pr-3 pl-4 text-left align-top font-normal [overflow-wrap:anywhere] text-fg-muted"
+            >
               {key}
             </th>
-            <td className="py-1.5 align-top break-all">{attributeValue(key, attributes[key])}</td>
+            <td className="py-2 pr-4 align-top [overflow-wrap:anywhere] whitespace-pre-wrap">
+              {attributeValue(key, attributes[key])}
+            </td>
           </tr>
         ))}
       </tbody>

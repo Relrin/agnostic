@@ -9,7 +9,7 @@ export const buttonVariants = cva(
   {
     variants: {
       variant: {
-        primary: "bg-accent font-semibold text-accent-fg hover:brightness-105 disabled:bg-surface-hover",
+        primary: "bg-accent font-medium text-accent-fg hover:brightness-105 disabled:bg-surface-hover",
         secondary: "border border-border-strong bg-surface text-fg hover:bg-surface-hover",
         outline: "border border-border-strong bg-transparent text-fg hover:bg-surface",
         subtle: "bg-surface-hover text-fg hover:bg-segment-active",
@@ -19,7 +19,7 @@ export const buttonVariants = cva(
           "border border-dashed border-border-dashed bg-transparent text-fg-secondary hover:text-fg",
         "destructive-text": "bg-transparent text-danger hover:bg-danger/10",
         "destructive-outline": "border border-danger/45 bg-transparent text-danger hover:bg-danger/10",
-        link: "h-auto bg-transparent px-0 text-info hover:text-info-hover hover:underline",
+        link: "hover:text-white h-auto bg-transparent px-0 text-fg underline decoration-[rgb(236_237_239/0.32)] underline-offset-3",
       },
       size: {
         "36": "h-[var(--control-h-36)] px-4",

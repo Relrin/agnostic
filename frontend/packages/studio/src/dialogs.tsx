@@ -583,7 +583,7 @@ export function PublishDialog({
                   <>
                     {" "}
                     <a
-                      className="text-info hover:text-info-hover"
+                      className="hover:text-white text-fg underline decoration-[rgb(236_237_239/0.32)] underline-offset-3"
                       href={data.hold.link}
                       target="_blank"
                       rel="noreferrer"

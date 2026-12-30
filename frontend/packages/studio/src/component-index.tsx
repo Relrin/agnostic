@@ -32,6 +32,8 @@ import {
   ErrorState,
   Input,
   LoadingRows,
+  PageActions,
+  PageIntro,
   RadioCards,
   Select,
   SelectContent,
@@ -71,9 +73,9 @@ const TITLES: Record<Kind, { title: string; noun: string; blurb: string }> = {
   },
   team: {
     title: "Agent teams",
-    noun: "team",
+    noun: "agent team",
     blurb:
-      "Teams stored in Studio pin their members' versions; teams defined in code open read-only, and a duplicate of one is yours to edit.",
+      "Agent teams stored in Studio pin their members' versions; teams defined in code open read-only, and a duplicate of one is yours to edit.",
   },
   workflow: {
     title: "Workflows",
@@ -304,14 +306,11 @@ export function ComponentIndex({ instance, kind }: { instance: string; kind: Kin
   );
   return (
     <div className="flex flex-1 flex-col gap-4 px-6 py-5">
-      <div className="flex flex-wrap items-start gap-3">
-        <div className="flex flex-1 flex-col gap-1">
-          <h1 className="text-[22px] font-semibold tracking-tight">{TITLES[kind].title}</h1>
-          <p className="text-[13px] text-fg-secondary">
-            {`${TITLES[kind].blurb} On ${found?.display_name ?? instance}.`}
-          </p>
-        </div>
-        {canWrite.allowed && (
+      <PageIntro title={TITLES[kind].title}>
+        {`${TITLES[kind].blurb} On ${found?.display_name ?? instance}.`}
+      </PageIntro>
+      {canWrite.allowed && (
+        <PageActions>
           <Button
             variant="primary"
             size="32"
@@ -322,8 +321,8 @@ export function ComponentIndex({ instance, kind }: { instance: string; kind: Kin
             <Plus aria-hidden />
             {`New ${TITLES[kind].noun}`}
           </Button>
-        )}
-      </div>
+        </PageActions>
+      )}
       <div className="flex flex-wrap items-center gap-2">
         <Input
           aria-label="Filter by name"
@@ -354,27 +353,27 @@ export function ComponentIndex({ instance, kind }: { instance: string; kind: Kin
       <div className="overflow-hidden rounded-card border border-border bg-surface">
         <table className="w-full border-collapse text-[13px]" aria-label={TITLES[kind].title}>
           <thead>
-            <tr className="border-b border-border-subtle text-left font-mono text-[11px] tracking-[0.04em] text-fg-muted uppercase">
-              <th scope="col" className="px-3 py-2 font-normal">
+            <tr className="border-b border-border-subtle text-left text-[12px] text-fg-muted">
+              <th scope="col" className="px-3 py-2 font-medium">
                 Name
               </th>
-              <th scope="col" className="px-2 py-2 font-normal">
+              <th scope="col" className="px-2 py-2 font-medium">
                 Live
               </th>
-              <th scope="col" className="px-2 py-2 font-normal">
+              <th scope="col" className="px-2 py-2 font-medium">
                 Draft
               </th>
-              <th scope="col" className="px-2 py-2 font-normal">
+              <th scope="col" className="px-2 py-2 font-medium">
                 Source
               </th>
-              <th scope="col" className="px-2 py-2 font-normal">
-                Runs 7d
+              <th scope="col" className="px-2 py-2 font-medium">
+                Runs (7 days)
               </th>
-              <th scope="col" className="px-3 py-2 font-normal">
+              <th scope="col" className="px-3 py-2 font-medium">
                 Last edited
               </th>
               {canWrite.allowed && (
-                <th scope="col" className="w-0 px-3 py-2 font-normal">
+                <th scope="col" className="w-0 px-3 py-2 font-medium">
                   <span className="sr-only">Actions</span>
                 </th>
               )}

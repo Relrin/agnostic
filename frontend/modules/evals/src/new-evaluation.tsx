@@ -20,7 +20,6 @@ import {
   DialogTitle,
   Field,
   Input,
-  RadioCards,
   Select,
   SelectContent,
   SelectItem,
@@ -233,13 +232,13 @@ export function NewEvaluation({
     <section
       id="new-eval"
       aria-labelledby="new-eval-title"
-      className="flex flex-col gap-4 rounded-panel border border-border-strong bg-surface-raised p-4 shadow-popover"
+      className="mt-2 flex scroll-mt-6 flex-col gap-4 rounded-card border border-border-subtle bg-surface p-4"
     >
-      <header className="flex items-center justify-between gap-2">
-        <h2 id="new-eval-title" className="text-[15px] font-semibold">
+      <header className="flex flex-wrap items-baseline justify-between gap-2">
+        <h2 id="new-eval-title" className="text-[14px] font-medium">
           New evaluation
         </h2>
-        <span className="font-mono text-[11.5px] text-fg-muted">
+        <span className="font-mono text-[12px] text-fg-muted">
           POST {pinned ? "/agnostic/v1/evals/run" : "/eval-runs"}
         </span>
       </header>
@@ -330,25 +329,37 @@ export function NewEvaluation({
           )}
         </Field>
       </div>
-      <RadioCards
-        legend="Eval type"
-        value={evalType}
-        onValueChange={(value) => {
-          setEvalType(value);
-          setDatasetId("");
-        }}
-        options={EVAL_TYPES.map((type) => ({
-          value: type,
-          label: TYPE_LABEL[type],
-          description: TYPE_HINT[type],
-        }))}
-      />
+      <fieldset>
+        <legend className="pb-2 text-[12px] text-fg-secondary">Eval type</legend>
+        <div className="flex flex-wrap gap-x-5 gap-y-2 text-[13px]">
+          {EVAL_TYPES.map((type) => (
+            <label key={type} className="flex cursor-pointer items-center gap-2" title={TYPE_HINT[type]}>
+              <input
+                type="radio"
+                name="new-eval-type"
+                value={type}
+                checked={evalType === type}
+                aria-describedby={`new-eval-hint-${type}`}
+                className="m-0 accent-[var(--accent)]"
+                onChange={() => {
+                  setEvalType(type);
+                  setDatasetId("");
+                }}
+              />
+              {TYPE_LABEL[type]}
+              <span id={`new-eval-hint-${type}`} className="sr-only">
+                {TYPE_HINT[type]}
+              </span>
+            </label>
+          ))}
+        </div>
+      </fieldset>
       {capabilities.data && !pinned && capabilities.data.reason && (
         <Callout tone="availability">{capabilities.data.reason}</Callout>
       )}
       {start.isError && <Callout tone="danger">{describeError(start.error).reason}</Callout>}
       <footer className="flex flex-wrap items-center justify-between gap-3">
-        <span className="text-[12.5px] text-fg-muted">
+        <span className="text-[13px] text-fg-muted">
           Needs <code className="font-mono">evals:write</code> · {runs} run{runs === 1 ? "" : "s"} of {target}
         </span>
         <div className="flex gap-2">

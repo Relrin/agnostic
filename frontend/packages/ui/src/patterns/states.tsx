@@ -25,7 +25,7 @@ export function EmptyState({
 }) {
   return (
     <div className="flex flex-col items-center gap-2 rounded-card border border-dashed border-border-dashed px-6 py-10 text-center">
-      <div className="text-[14px] font-semibold">{title}</div>
+      <div className="text-[14px] font-medium">{title}</div>
       {children && <p className="max-w-md text-[13px] text-fg-secondary">{children}</p>}
       {(action ?? docs) !== undefined && (
         <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
@@ -64,7 +64,7 @@ export function ErrorState({
       role="alert"
       className="flex flex-col gap-2 rounded-card border border-danger/35 bg-danger/5 px-5 py-4"
     >
-      <div className="text-[14px] font-semibold">{title}</div>
+      <div className="text-[14px] font-medium">{title}</div>
       <p className="text-[13px] text-fg-secondary">{reason}</p>
       {requestId && <p className="font-mono text-[11.5px] text-fg-muted">Request id {requestId}</p>}
       {onRetry && (

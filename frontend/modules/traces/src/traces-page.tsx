@@ -8,32 +8,23 @@ import {
   type ComparisonRowOut,
   type TraceComparisonOut,
 } from "@agnostic/api";
-import {
-  findInstance,
-  formatCount,
-  formatDuration,
-  formatWhen,
-  useCan,
-  useComponents,
-  useInstances,
-} from "@agnostic/core";
+import { findInstance, formatCount, formatWhen, useCan, useComponents, useInstances } from "@agnostic/core";
 import {
   Button,
   Callout,
-  Card,
+  DataTable,
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuTrigger,
   EmptyState,
-  EntitySquare,
   ErrorState,
   Input,
-  KpiTile,
+  KindLabel,
   LoadingRows,
   Pager,
   SegmentedControl,
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
   SpanAttributes,
   SpanTree,
   SpanWaterfall,
@@ -41,16 +32,26 @@ import {
   ThinBar,
   cn,
   toast,
+  type Column,
   type GhostBar,
+  MenuFilter,
+  TextFilter,
 } from "@agnostic/ui";
 import { GeneratedText, useAssistant } from "@agnostic/assistant";
 import { keepPreviousData, skipToken, useQuery } from "@tanstack/react-query";
 import { Link, useNavigate, useParams, useSearch } from "@tanstack/react-router";
-import { GitCompareArrows, Link2, Search } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { CalendarDays, ChevronDown, GitCompareArrows, Link2, Search } from "lucide-react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 
 import { buildTraceFilter, type TraceFilters, type TraceRange } from "./build-filter";
-import { flattenTrace, modelRollup, traceDurationMs, traceTokens, type FlatSpan } from "./spans";
+import {
+  flattenTrace,
+  formatSeconds,
+  modelRollup,
+  traceDurationMs,
+  traceTokens,
+  type FlatSpan,
+} from "./spans";
 
 const PAGE_SIZE = 20;
 const SLOW_MS = 30_000;
@@ -66,7 +67,7 @@ const STATS_WINDOW: Record<TraceRange, "24h" | "7d" | "30d"> = {
   "7d": "7d",
   "30d": "30d",
 };
-const ANY = "any";
+const WINDOW_LABEL = { "24h": "last 24 hours", "7d": "last 7 days", "30d": "last 30 days" } as const;
 
 type SearchItem = AgentOS.TraceSummary & { tree?: AgentOS.TraceNode[] | null };
 type SearchPage = { data: SearchItem[]; meta?: { total_count?: number | null } | null };
@@ -100,51 +101,72 @@ function dayLabel(value: string | null | undefined): string {
   return formatWhen(value).split(" ")[0] ?? "";
 }
 
-function TraceRow({
-  trace,
-  selected,
-  onSelect,
-}: {
-  trace: SearchItem;
-  selected: boolean;
-  onSelect: () => void;
-}) {
-  const kind = kindOf(trace);
-  const duration = traceDurationMs(trace);
-  const tokens = traceTokens(trace);
-  return (
-    <tr
-      aria-selected={selected}
-      tabIndex={0}
-      onClick={onSelect}
-      onKeyDown={(event) => {
-        if (event.key === "Enter") onSelect();
-      }}
-      className={cn(
-        "cursor-pointer border-b border-divider-row last:border-0 hover:bg-surface-hover",
-        selected && "bg-row-selected shadow-[inset_2px_0_0_var(--accent)]",
-      )}
-    >
-      <td className="px-3 py-2 align-top">
-        <div className="flex min-w-0 items-center gap-2">
-          <span className="truncate font-mono text-[12.5px]">{trace.name}</span>
-          <StatusPill status={trace.status} />
-        </div>
-        <div className="mt-0.5 flex items-center gap-1.5 text-[11.5px] text-fg-muted">
-          {kind && <EntitySquare kind={kind} />}
-          {kind ?? "run"} · {trace.user_id ?? "anonymous"} · {formatWhen(trace.start_time)}
-        </div>
-      </td>
-      <td className={cn("px-2 py-2 text-right align-top tabular-nums", duration > SLOW_MS && "text-warning")}>
-        {formatDuration(duration)}
-      </td>
-      <td className="px-2 py-2 text-right align-top tabular-nums">
-        {trace.total_spans}
-        {trace.error_count > 0 && <span className="text-danger"> · {trace.error_count}</span>}
-      </td>
-      <td className="px-3 py-2 text-right align-top tabular-nums">{tokens ? formatCount(tokens) : "—"}</td>
-    </tr>
-  );
+/** OK needs no attention, so only the other states get a chip. */
+function TraceStatus({ status }: { status: string }) {
+  return status.toUpperCase() === "OK" ? null : <StatusPill status={status} />;
+}
+
+function traceColumns(): Column<SearchItem>[] {
+  return [
+    {
+      id: "trace",
+      header: "Trace",
+      cell: (trace) => {
+        const kind = kindOf(trace);
+        return (
+          <div className="flex min-w-0 flex-col gap-0.5">
+            <span className="flex min-w-0 items-center gap-2">
+              <span className="truncate font-mono text-[13px]">{trace.name}</span>
+              <TraceStatus status={trace.status} />
+            </span>
+            <span className="flex min-w-0 items-center gap-3 text-[12px] text-fg-muted">
+              {kind && <KindLabel kind={kind} className="font-normal" />}
+              <code className="truncate font-mono">{trace.user_id ?? "anonymous"}</code>
+              <span className="shrink-0">{formatWhen(trace.start_time)}</span>
+            </span>
+          </div>
+        );
+      },
+    },
+    {
+      id: "duration",
+      header: "Duration",
+      align: "right",
+      cell: (trace) => {
+        const duration = traceDurationMs(trace);
+        return (
+          <span className={cn("whitespace-nowrap", duration > SLOW_MS && "text-warning")}>
+            {formatSeconds(duration)}
+          </span>
+        );
+      },
+    },
+    {
+      id: "spans",
+      header: "Spans",
+      align: "right",
+      cell: (trace) => (
+        <span className="text-fg-secondary">
+          {trace.total_spans}
+          {trace.error_count > 0 && (
+            <span className="text-danger" title={`${String(trace.error_count)} failed`}>
+              {" "}
+              · {trace.error_count}
+            </span>
+          )}
+        </span>
+      ),
+    },
+    {
+      id: "tokens",
+      header: "Tokens",
+      align: "right",
+      cell: (trace) => {
+        const tokens = traceTokens(trace);
+        return <span className="text-fg-secondary">{tokens ? formatCount(tokens) : "—"}</span>;
+      },
+    },
+  ];
 }
 
 function SlowestSpans({ instance, range }: { instance: string; range: TraceRange }) {
@@ -152,24 +174,29 @@ function SlowestSpans({ instance, range }: { instance: string; range: TraceRange
   const stats = useQuery({ ...options, queryFn: instance ? (options.queryFn ?? skipToken) : skipToken });
   const slowest = stats.data?.stats[0]?.avg_duration_ms ?? 0;
   return (
-    <Card
-      title="Slowest span types"
-      meta={`avg duration_ms · ${STATS_WINDOW[range] === "24h" ? "24 hours" : STATS_WINDOW[range] === "7d" ? "7 days" : "30 days"}`}
-    >
+    <section aria-labelledby="slowest-spans" className="flex flex-col gap-3">
+      <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+        <h2 id="slowest-spans" className="text-[14px] font-medium">
+          Slowest span types
+        </h2>
+        <span className="text-[12px] text-fg-muted">
+          Average duration, {WINDOW_LABEL[STATS_WINDOW[range]]}
+        </span>
+      </div>
       {stats.isPending ? (
         <LoadingRows rows={4} label="Loading span statistics" />
       ) : stats.isError ? (
-        <p className="text-[12.5px] text-fg-muted">{describeError(stats.error).reason}</p>
+        <p className="text-[13px] text-fg-muted">{describeError(stats.error).reason}</p>
       ) : stats.data.stats.length === 0 ? (
-        <p className="text-[12.5px] text-fg-muted">No spans in this window yet.</p>
+        <p className="text-[13px] text-fg-muted">No spans in this window yet.</p>
       ) : (
-        <ul className="flex flex-col gap-2.5">
+        <ul className="flex flex-col gap-3">
           {stats.data.stats.slice(0, 5).map((item) => (
-            <li key={item.name} className="flex flex-col gap-1">
-              <div className="flex items-baseline justify-between gap-2 text-[12.5px]">
-                <span className="truncate font-mono">{item.name}</span>
-                <span className="shrink-0 text-fg-muted tabular-nums">
-                  {formatCount(Math.round(item.avg_duration_ms))} ms ×{formatCount(item.count)}
+            <li key={item.name} className="flex flex-col gap-1.5">
+              <div className="flex items-baseline justify-between gap-2 text-[13px]">
+                <span className="truncate font-mono text-[12px]">{item.name}</span>
+                <span className="shrink-0 text-[12px] text-fg-secondary tabular-nums">
+                  {formatSeconds(item.avg_duration_ms)} ×{formatCount(item.count)}
                 </span>
               </div>
               <ThinBar share={slowest ? item.avg_duration_ms / slowest : 0} />
@@ -178,15 +205,15 @@ function SlowestSpans({ instance, range }: { instance: string; range: TraceRange
         </ul>
       )}
       {stats.data?.sampled && (
-        <p className="text-[11.5px] text-fg-muted">From the newest {stats.data.traces_scanned} traces.</p>
+        <p className="text-[12px] text-fg-muted">From the newest {stats.data.traces_scanned} traces.</p>
       )}
-    </Card>
+    </section>
   );
 }
 
 function groupText(group: ComparisonRowOut["current"]): string {
-  if (!group) return "not run";
-  return `${formatDuration(group.mean_ms)}${group.count > 1 ? ` ×${String(group.count)}` : ""}`;
+  if (!group) return "Not run";
+  return `${formatSeconds(group.mean_ms)}${group.count > 1 ? ` ×${String(group.count)}` : ""}`;
 }
 
 /** Leaf spans and the top-most spans that didn't run: what the comparison table shows. */
@@ -218,21 +245,20 @@ function AskWhy({ instance, traceId }: { instance: string; traceId: string }) {
         context: `trace:${traceId}`,
         q: "Why did this run behave differently from the last successful one?",
       }}
-      className="self-start text-[12.5px] text-info hover:text-info-hover"
+      data-link
     >
       Ask why
     </Link>
   );
 }
 
-function ComparisonCard({
+function ComparisonBody({
   instance,
   traceId,
   comparison,
   loading,
   error,
   traceStart,
-  active,
 }: {
   instance: string;
   traceId: string;
@@ -240,47 +266,49 @@ function ComparisonCard({
   loading: boolean;
   error: unknown;
   traceStart: string;
-  active: boolean;
 }) {
   if (loading) return <LoadingRows rows={3} label="Comparing with the last successful run" />;
-  if (error) return <p className="text-[12.5px] text-fg-muted">{describeError(error).reason}</p>;
+  if (error) return <p className="text-[13px] text-fg-muted">{describeError(error).reason}</p>;
   if (!comparison) return null;
   const baseline = comparison.baseline;
-  if (!baseline) return <p className="text-[12.5px] text-fg-muted">{comparison.reason}</p>;
+  if (!baseline) return <p className="text-[13px] text-fg-muted">{comparison.reason}</p>;
   const rows = comparisonRows(comparison.rows ?? []);
   return (
-    <div className={cn("flex flex-col gap-3", active && "rounded-tile")}>
-      <p className="text-[12px] text-fg-muted">
-        {formatWhen(baseline.start_time)} · <span className="font-mono">{baseline.trace_id}</span> ·{" "}
-        {formatDuration(baseline.duration_ms)}
-        {comparison.same_version === true &&
-          baseline.version !== null &&
-          ` · same version v${String(baseline.version)}`}
-      </p>
-      <table className="w-full text-[12.5px]" aria-label="Span timings compared with the last successful run">
+    <>
+      <span className="-mt-2 flex flex-wrap gap-x-3 gap-y-0.5 text-[12px] text-fg-muted">
+        <span>{formatWhen(baseline.start_time)}</span>
+        <code className="font-mono">{baseline.trace_id}</code>
+        <span>{formatSeconds(baseline.duration_ms)}</span>
+        {comparison.same_version === true && baseline.version !== null && (
+          <span>Same version v{String(baseline.version)}</span>
+        )}
+      </span>
+      <table className="w-full text-[13px]" aria-label="Span timings compared with the last successful run">
         <thead>
-          <tr className="font-mono text-[11px] tracking-[0.04em] text-fg-muted uppercase">
-            <th scope="col" className="py-1 text-left font-normal">
+          <tr className="text-[12px] text-fg-muted">
+            <th scope="col" className="py-1 text-left font-medium">
               Span
             </th>
-            <th scope="col" className="py-1 text-right font-normal">
+            <th scope="col" className="py-1 pl-2 text-right font-medium">
               {dayLabel(baseline.start_time)}
             </th>
-            <th scope="col" className="py-1 text-right font-normal">
+            <th scope="col" className="py-1 pl-2 text-right font-medium">
               {dayLabel(traceStart)}
             </th>
           </tr>
         </thead>
         <tbody>
           {rows.map((row) => (
-            <tr key={row.path.join("/")} className="border-t border-divider-row">
-              <td className="py-1.5 font-mono">{row.name}</td>
-              <td className="py-1.5 text-right tabular-nums">{groupText(row.baseline)}</td>
+            <tr key={row.path.join("/")} className="border-t border-border-subtle">
+              <td className="py-1 font-mono text-[12px] break-all">{row.name}</td>
+              <td className="py-1 pl-2 text-right whitespace-nowrap tabular-nums">
+                {groupText(row.baseline)}
+              </td>
               <td
                 className={cn(
-                  "py-1.5 text-right tabular-nums",
-                  (row.state === "error" || row.state === "slower") && "font-semibold text-danger",
-                  row.state === "faster" && "text-accent",
+                  "py-1 pl-2 text-right whitespace-nowrap tabular-nums",
+                  (row.state === "error" || row.state === "slower") && "text-danger",
+                  row.state === "faster" && "text-success",
                   row.state === "not_run" && "text-fg-muted",
                 )}
               >
@@ -296,10 +324,18 @@ function ComparisonCard({
           request={{ kind: "trace.diagnosis", subject: { trace_id: traceId } }}
           label="Generated diagnosis"
         >
-          <p className="text-[13px] text-fg-prose">{comparison.diagnosis}</p>
+          <p className="text-[13px] text-fg">{comparison.diagnosis}</p>
         </GeneratedText>
       )}
-      <AskWhy instance={instance} traceId={traceId} />
+    </>
+  );
+}
+
+function Stat({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div className="flex flex-col gap-0.5">
+      <dt className="text-[12px] text-fg-muted">{label}</dt>
+      <dd className="text-[16px] font-medium tabular-nums">{children}</dd>
     </div>
   );
 }
@@ -360,38 +396,73 @@ function TraceDetail({
   return (
     <div className="flex flex-col gap-4">
       <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="flex min-w-0 flex-col gap-1.5">
-          <h1 className="flex items-center gap-2 font-mono text-[19px] font-semibold">
-            {trace.name} <StatusPill status={trace.status} />
+        <div className="flex min-w-0 flex-col gap-1">
+          <h1 className="flex flex-wrap items-center gap-2 font-mono text-[16px] font-medium break-all">
+            {trace.name} <TraceStatus status={trace.status} />
           </h1>
-          <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[12px] text-fg-muted">
-            <span>
-              trace <code className="font-mono">{trace.trace_id}</code>
-            </span>
+          <span className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[12px] text-fg-muted">
+            <code className="font-mono" title="Trace ID">
+              {trace.trace_id}
+            </code>
             {trace.run_id && (
-              <span>
-                run <code className="font-mono">{trace.run_id}</code>
-              </span>
+              <code className="font-mono" title="Run ID">
+                {trace.run_id}
+              </code>
             )}
             {trace.session_id && (
               <Link
                 to={`${scoped}/sessions/${encodeURIComponent(trace.session_id)}`}
-                className="text-info hover:text-info-hover"
+                title="Open session"
+                aria-label={`Open session ${trace.session_id}`}
+                className="font-mono"
               >
-                session {trace.session_id}
+                {trace.session_id}
               </Link>
             )}
-            <span>
-              {trace.user_id ?? "anonymous"} · {formatWhen(trace.start_time)}
-            </span>
-          </p>
+            <code className="font-mono">{trace.user_id ?? "anonymous"}</code>
+            <span>{formatWhen(trace.start_time)}</span>
+          </span>
         </div>
-        <div className="flex items-center gap-2">
+        <Button
+          variant="icon"
+          size="32"
+          className="border border-border-subtle"
+          aria-label="Copy trace link"
+          onClick={() => {
+            void navigator.clipboard
+              .writeText(window.location.href)
+              .then(() => toast.success("Trace link copied"));
+          }}
+        >
+          <Link2 aria-hidden />
+        </Button>
+      </div>
+
+      <dl aria-label="Trace totals" className="flex flex-wrap gap-x-10 gap-y-2">
+        <Stat label="Duration">{formatSeconds(totalMs)}</Stat>
+        <Stat label="Spans">{formatCount(trace.total_spans)}</Stat>
+        <Stat label="Failed calls">
+          <span className={failed ? "text-danger" : undefined}>{failed}</span>
+        </Stat>
+        <Stat label="Tokens">{tokens ? formatCount(tokens) : "—"}</Stat>
+      </dl>
+
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-2">
+          <SegmentedControl
+            label="Trace view"
+            value={view}
+            onValueChange={setView}
+            options={[
+              { value: "tree", label: "Tree" },
+              { value: "waterfall", label: "Waterfall" },
+            ]}
+          />
           <Button
             variant="outline"
-            size="32"
+            size="36"
             aria-pressed={compare}
-            className={cn(compare && "border-accent bg-accent/10")}
+            className={cn("border-border-subtle px-3", compare && "bg-track hover:bg-track")}
             onClick={() => {
               onCompare(!compare);
             }}
@@ -399,59 +470,25 @@ function TraceDetail({
             <GitCompareArrows aria-hidden />
             Compare with last successful run
           </Button>
-          <Button
-            variant="icon"
-            size="32"
-            aria-label="Copy trace link"
-            onClick={() => {
-              void navigator.clipboard
-                .writeText(window.location.href)
-                .then(() => toast.success("Trace link copied"));
-            }}
-          >
-            <Link2 aria-hidden />
-          </Button>
         </div>
-      </div>
-
-      <div className="grid grid-cols-[repeat(auto-fit,minmax(120px,1fr))] gap-2">
-        <KpiTile label="Duration" value={formatDuration(totalMs)} />
-        <KpiTile label="Spans" value={formatCount(trace.total_spans)} />
-        <KpiTile
-          label="Failed calls"
-          value={<span className={failed ? "text-danger" : undefined}>{failed}</span>}
-        />
-        <KpiTile label="Tokens" value={tokens ? formatCount(tokens) : "—"} />
-      </div>
-
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <SegmentedControl
-          label="Trace view"
-          value={view}
-          onValueChange={setView}
-          options={[
-            { value: "tree", label: "Tree" },
-            { value: "waterfall", label: "Waterfall" },
-          ]}
-        />
-        <div className="flex items-center gap-3 text-[12px] text-fg-muted">
-          <span className="inline-flex items-center gap-1.5">
-            <span aria-hidden className="size-2.5 rounded-type bg-neutral-mark" /> OK
+        <div className="flex flex-wrap items-center gap-3 text-[12px] text-fg-secondary">
+          <span className="inline-flex items-center gap-2">
+            <span aria-hidden className="size-3 bg-neutral-mark" /> OK
           </span>
-          <span className="inline-flex items-center gap-1.5">
-            <span aria-hidden className="size-2.5 rounded-type bg-danger" /> Error
+          <span className="inline-flex items-center gap-2">
+            <span aria-hidden className="size-3 bg-danger" /> Error
           </span>
           {compare && comparison.data?.baseline && (
-            <span className="inline-flex items-center gap-1.5">
-              <span aria-hidden className="h-2 w-3 rounded-bar border border-dashed border-fg-secondary" />
+            <span className="inline-flex items-center gap-2">
+              <span aria-hidden className="size-3 border-[1.5px] border-dashed border-fg-secondary" />
               {formatWhen(comparison.data.baseline.start_time)} (
-              {formatDuration(comparison.data.baseline.duration_ms)})
+              {formatSeconds(comparison.data.baseline.duration_ms)})
             </span>
           )}
         </div>
       </div>
 
-      <div className="overflow-x-auto rounded-card border border-border bg-surface">
+      <div className="overflow-x-auto rounded-card border border-border-subtle bg-surface">
         {view === "waterfall" ? (
           <SpanWaterfall
             spans={spans}
@@ -465,24 +502,28 @@ function TraceDetail({
         )}
       </div>
 
-      <div className="flex flex-wrap gap-4">
+      <div className="flex flex-wrap items-start gap-3">
         {current && (
-          <Card
-            className="min-w-[320px] flex-[3]"
-            title={<span className="font-mono">{current.name}</span>}
-            meta={`span ${String(index)} of ${String(spans.length)} · ${current.kind}`}
-            action={
-              <span
-                className={cn("font-mono text-[11.5px]", current.failed ? "text-danger" : "text-fg-muted")}
-              >
-                {current.failed ? "ERROR" : "OK"} · duration_ms {Math.round(current.durationMs)} · +
-                {formatDuration(current.startMs)}
-              </span>
-            }
+          <section
+            aria-labelledby="span-title"
+            className="flex min-w-0 flex-[3_1_340px] flex-col rounded-card border border-border-subtle bg-surface"
           >
+            <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1 border-b border-border-subtle px-4 py-3">
+              <h2 id="span-title" className="font-mono text-[14px] font-medium break-all">
+                {current.name}
+              </h2>
+              {current.kind !== "other" && <KindLabel kind={current.kind} className="font-normal" />}
+              <span className="ml-auto text-[12px] text-fg-muted">
+                <span className={current.failed ? "text-danger" : undefined}>
+                  {current.failed ? "Error" : "OK"}
+                </span>{" "}
+                · {formatSeconds(current.durationMs)} · starts at +{formatSeconds(current.startMs)} · span{" "}
+                {index} of {spans.length}
+              </span>
+            </div>
             <SpanAttributes attributes={current.attributes} />
             {rollup.length > 0 && (
-              <p className="border-t border-divider-row pt-2 font-mono text-[11.5px] text-fg-muted">
+              <p className="border-t border-border-subtle px-4 py-2 font-mono text-[12px] text-fg-muted">
                 Model calls in this trace:{" "}
                 {rollup
                   .map(
@@ -493,44 +534,83 @@ function TraceDetail({
               </p>
             )}
             {current.kind === "tool" && (
-              <Link
-                to={`${scoped}/studio/registry?q=${encodeURIComponent(current.name)}`}
-                className="text-[12.5px] text-info hover:text-info-hover"
-              >
-                Tool in Registry
-              </Link>
+              <div className="border-t border-border-subtle px-4 py-2.5 text-[13px]">
+                <Link to={`${scoped}/studio/registry?q=${encodeURIComponent(current.name)}`} data-link>
+                  Open {current.name} in Registry
+                </Link>
+              </div>
             )}
-          </Card>
+          </section>
         )}
-        <Card
-          className={cn("min-w-[280px] flex-[2]", compare && "border-accent")}
-          title="vs last successful run"
-          action={
-            trace.user_id === "sa:scheduler" ? (
-              <Link to={`${scoped}/scheduler`} className="text-[12.5px] text-info hover:text-info-hover">
-                Open schedule
-              </Link>
-            ) : undefined
-          }
+        <section
+          aria-labelledby="comparison-title"
+          className={cn(
+            "flex min-w-0 flex-[2_1_240px] flex-col gap-3 rounded-card border bg-surface px-4 pt-3 pb-4",
+            compare ? "border-border-strong" : "border-border-subtle",
+          )}
         >
+          <h2 id="comparison-title" className="text-[14px] font-medium">
+            Last successful run
+          </h2>
           {compare ? (
-            <ComparisonCard
+            <ComparisonBody
               instance={instance}
               traceId={traceId}
               comparison={comparison.data}
               loading={comparison.isPending}
               error={comparison.error}
               traceStart={trace.start_time}
-              active={compare}
             />
           ) : (
-            <p className="text-[12.5px] text-fg-muted">
-              Turn on the comparison to line up every span with the last successful run of this component.
+            <p className="text-[13px] text-fg-muted">
+              Turn on Compare to line up every span with the last successful run of this component.
             </p>
           )}
-        </Card>
+          <span className="flex flex-wrap gap-x-3 gap-y-1 text-[13px]">
+            {trace.user_id === "sa:scheduler" && (
+              <Link to={`${scoped}/scheduler`} data-link>
+                Open schedule
+              </Link>
+            )}
+            {compare && comparison.data?.baseline && <AskWhy instance={instance} traceId={traceId} />}
+          </span>
+        </section>
       </div>
     </div>
+  );
+}
+
+/** The time window: one button that opens the choice of ranges. */
+function RangeMenu({ value, onChange }: { value: TraceRange; onChange: (range: TraceRange) => void }) {
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button
+          variant="outline"
+          size="32"
+          className="border-[rgb(236_237_239/0.12)] font-normal"
+          aria-label={`Time range: ${RANGE_LABEL[value]}`}
+        >
+          <CalendarDays aria-hidden />
+          {RANGE_LABEL[value]}
+          <ChevronDown className="text-fg-muted" aria-hidden />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="start">
+        <DropdownMenuRadioGroup
+          value={value}
+          onValueChange={(next) => {
+            onChange(next as TraceRange);
+          }}
+        >
+          {(Object.keys(RANGE_LABEL) as TraceRange[]).map((range) => (
+            <DropdownMenuRadioItem key={range} value={range}>
+              {RANGE_LABEL[range]}
+            </DropdownMenuRadioItem>
+          ))}
+        </DropdownMenuRadioGroup>
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 }
 
@@ -625,20 +705,22 @@ export function TracesPage() {
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="flex flex-wrap items-center gap-2 border-b border-border-subtle px-6 py-3">
         <form
-          className="flex min-w-[240px] flex-1 items-center gap-2"
+          role="search"
+          className="w-full max-w-[320px] min-w-[220px] flex-1"
           onSubmit={(event) => {
             event.preventDefault();
             go({ q: text.trim() || undefined, page: 1 });
           }}
         >
-          <div className="relative flex-1">
+          <div className="relative">
             <Search
-              className="absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-fg-muted"
+              className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-fg-muted"
               aria-hidden
             />
             <Input
+              type="search"
               aria-label="Search span attributes"
-              placeholder="Search names, ids, users…"
+              placeholder="Search names, inputs, outputs…"
               className="h-8 pl-8"
               value={text}
               onChange={(event) => {
@@ -647,92 +729,66 @@ export function TracesPage() {
             />
           </div>
         </form>
-        <Select
-          value={search.status ?? ANY}
-          onValueChange={(value) => {
-            go({ status: value === ANY ? undefined : (value as "OK" | "ERROR"), page: 1 });
-          }}
-        >
-          <SelectTrigger aria-label="Status" className={cn("h-8 w-36", search.status && "bg-surface-hover")}>
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value={ANY}>Status: Any</SelectItem>
-            <SelectItem value="ERROR">Status: ERROR</SelectItem>
-            <SelectItem value="OK">Status: OK</SelectItem>
-          </SelectContent>
-        </Select>
-        <Select
-          value={search.component ?? ANY}
-          onValueChange={(value) => {
-            go({ component: value === ANY ? undefined : value, page: 1 });
-          }}
-        >
-          <SelectTrigger
-            aria-label="Component"
-            className={cn("h-8 w-48", search.component && "bg-surface-hover")}
-          >
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value={ANY}>Component: Any</SelectItem>
-            {components.map((item) => (
-              <SelectItem key={item.value} value={item.value} title={item.label}>
-                <span className="flex min-w-0 items-center gap-1.5">
-                  <EntitySquare kind={item.kind} />
-                  <span className="truncate">{item.label}</span>
-                </span>
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-        <Input
-          aria-label="User"
-          placeholder="User: Any"
-          className="h-8 w-36"
-          defaultValue={search.user ?? ""}
-          onBlur={(event) => {
-            const value = event.target.value.trim() || undefined;
-            if (value !== search.user) go({ user: value, page: 1 });
+        <MenuFilter
+          label="Status"
+          value={search.status}
+          options={[
+            { value: "ERROR", label: "Error", text: "Error" },
+            { value: "OK", label: "OK", text: "OK" },
+          ]}
+          onChange={(value) => {
+            go({ status: value as "OK" | "ERROR" | undefined, page: 1 });
           }}
         />
-        <Input
-          aria-label="Session"
-          placeholder="Session: Any"
-          className="h-8 w-36"
-          defaultValue={search.session ?? ""}
-          onBlur={(event) => {
-            const value = event.target.value.trim() || undefined;
-            if (value !== search.session) go({ session: value, page: 1 });
+        <MenuFilter
+          label="Component"
+          value={search.component}
+          options={components.map((item) => ({
+            value: item.value,
+            text: item.label,
+            label: (
+              <span className="flex min-w-0 items-center gap-2">
+                <span className="truncate font-mono text-[12.5px]">{item.label}</span>
+                <KindLabel kind={item.kind} className="font-normal" />
+              </span>
+            ),
+          }))}
+          onChange={(value) => {
+            go({ component: value, page: 1 });
           }}
         />
-        <Select
+        <TextFilter
+          label="User"
+          value={search.user}
+          placeholder="user_id"
+          onChange={(value) => {
+            go({ user: value, page: 1 });
+          }}
+        />
+        <TextFilter
+          label="Session"
+          value={search.session}
+          placeholder="session_id"
+          onChange={(value) => {
+            go({ session: value, page: 1 });
+          }}
+        />
+        <RangeMenu
           value={search.range}
-          onValueChange={(value) => {
-            go({ range: value as TraceRange, page: 1 });
+          onChange={(range) => {
+            go({ range, page: 1 });
           }}
-        >
-          <SelectTrigger aria-label="Time range" className="h-8 w-36">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            {(Object.keys(RANGE_LABEL) as TraceRange[]).map((value) => (
-              <SelectItem key={value} value={value}>
-                {RANGE_LABEL[value]}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
+        />
         {active && (
           <Button
-            variant="link"
+            variant="ghost"
             size="28"
             onClick={() => {
               setText("");
               void navigate({ to: `/i/${encodeURIComponent(instanceRef)}/traces`, search: {} });
             }}
           >
-            Clear
+            Clear filters
           </Button>
         )}
       </div>
@@ -744,86 +800,61 @@ export function TracesPage() {
           </Callout>
         </div>
       ) : (
-        <div className="flex flex-1 flex-wrap gap-6 px-6 py-5">
-          <div className="flex min-w-[320px] flex-[2_1_420px] flex-col gap-4">
-            <div className="overflow-hidden rounded-card border border-border bg-surface">
-              <table className="w-full border-collapse text-[13px]" aria-label="Traces">
-                <thead>
-                  <tr className="border-b border-border-subtle text-left font-mono text-[11px] tracking-[0.04em] text-fg-muted uppercase">
-                    <th scope="col" className="px-3 py-2 font-normal">
-                      Trace
-                    </th>
-                    <th scope="col" className="px-2 py-2 text-right font-normal">
-                      Time
-                    </th>
-                    <th scope="col" className="px-2 py-2 text-right font-normal">
-                      Spans
-                    </th>
-                    <th scope="col" className="px-3 py-2 text-right font-normal">
-                      Tokens
-                    </th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {rows.map((trace) => (
-                    <TraceRow
-                      key={trace.trace_id}
-                      trace={trace}
-                      selected={trace.trace_id === traceId}
-                      onSelect={() => {
-                        go({}, trace.trace_id);
-                      }}
-                    />
-                  ))}
-                </tbody>
-              </table>
-              {list.isPending && (
-                <div className="p-3">
-                  <LoadingRows rows={6} label="Loading traces" />
-                </div>
-              )}
-              {list.isError && (
-                <div className="p-3">
-                  <ErrorState
-                    {...describeError(list.error)}
-                    onRetry={() => {
-                      void list.refetch();
-                    }}
-                  />
-                </div>
-              )}
-              {list.isSuccess && rows.length === 0 && (
-                <div className="p-4">
+        <div className="flex flex-1 flex-wrap items-stretch">
+          <section
+            aria-label="Trace list"
+            className="flex min-w-0 flex-[2_1_420px] flex-col gap-6 border-border-subtle p-6 lg:border-r"
+          >
+            {list.isPending ? (
+              <LoadingRows rows={6} label="Loading traces" />
+            ) : list.isError ? (
+              <ErrorState
+                {...describeError(list.error)}
+                onRetry={() => {
+                  void list.refetch();
+                }}
+              />
+            ) : (
+              <DataTable
+                label="Traces"
+                columns={traceColumns()}
+                rows={rows}
+                rowKey={(trace) => trace.trace_id}
+                selectedKey={traceId}
+                onRowClick={(trace) => {
+                  go({}, trace.trace_id);
+                }}
+                empty={
                   <EmptyState
                     title={`No traces ${active ? "match these filters" : `in the ${RANGE_LABEL[search.range].toLowerCase()}`}`}
                   />
-                </div>
-              )}
-              {rows.length > 0 && (
-                <div className="flex items-center justify-end gap-2 border-t border-border-subtle px-3 py-2 text-[12px] text-fg-muted">
-                  <Pager
-                    summary={`${formatCount((search.page - 1) * PAGE_SIZE + rows.length)} of ${formatCount(total)}`}
-                    onPrevious={
-                      search.page > 1
-                        ? () => {
-                            go({ page: search.page - 1 });
-                          }
-                        : undefined
-                    }
-                    onNext={
-                      search.page * PAGE_SIZE < total
-                        ? () => {
-                            go({ page: search.page + 1 });
-                          }
-                        : undefined
-                    }
-                  />
-                </div>
-              )}
-            </div>
+                }
+                footer={
+                  rows.length > 0 ? (
+                    <Pager
+                      summary={`${formatCount((search.page - 1) * PAGE_SIZE + rows.length)} of ${formatCount(total)}`}
+                      onPrevious={
+                        search.page > 1
+                          ? () => {
+                              go({ page: search.page - 1 });
+                            }
+                          : undefined
+                      }
+                      onNext={
+                        search.page * PAGE_SIZE < total
+                          ? () => {
+                              go({ page: search.page + 1 });
+                            }
+                          : undefined
+                      }
+                    />
+                  ) : undefined
+                }
+              />
+            )}
             <SlowestSpans instance={instanceRef} range={search.range} />
-          </div>
-          <div className="flex min-w-[360px] flex-[3_1_600px] flex-col">
+          </section>
+          <section aria-label="Trace detail" className="flex min-w-0 flex-[3_1_600px] flex-col p-6">
             {traceId ? (
               <TraceDetail
                 key={traceId}
@@ -840,7 +871,7 @@ export function TracesPage() {
                 and steps.
               </EmptyState>
             )}
-          </div>
+          </section>
         </div>
       )}
     </div>

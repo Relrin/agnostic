@@ -125,7 +125,12 @@ test("Home: Tab takes the suggestion, the answer streams with chips and sources,
   await box.fill("Why did d");
   await box.press("Tab");
   await expect(box).toHaveValue("Why did daily-brief fail last night?");
-  await expect(page.getByText(/Answers are generated on our own Ollama server/)).toBeVisible();
+  // Where answers are generated sits behind the box's (i) button.
+  await page.getByRole("button", { name: "About Ask your OS" }).click();
+  await expect(
+    page.getByRole("dialog").getByText(/Answers are generated on our own Ollama server/),
+  ).toBeVisible();
+  await page.keyboard.press("Escape");
   await page.getByRole("button", { name: "Send" }).click();
 
   const answer = page.getByRole("article", { name: "Answer from Ask your OS" });

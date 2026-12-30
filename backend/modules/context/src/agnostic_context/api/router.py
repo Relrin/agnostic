@@ -7,23 +7,31 @@ deletion; file provenance; and the org-wide data-subject request.
 from typing import Annotated
 
 from dishka.integrations.fastapi import DishkaRoute, FromDishka
-from fastapi import APIRouter, Query
+from fastapi import APIRouter, File, Form, Query, UploadFile, status
 
 from agnostic_context.api.schemas import (
     ContentPageOut,
+    CrawlIn,
+    CrawlOut,
     DataSubjectIn,
     DataSubjectOut,
     DeleteUserLearningsIn,
     DeletionOut,
     DuplicatesOut,
     FileProvenanceOut,
+    FileWriteSupportOut,
+    FolderIn,
     KnowledgeBaseOut,
     KnowledgeBasesOut,
     LearningCountsOut,
     MemorySourceOut,
     OptimizeIn,
     OptimizeOut,
+    UploadOut,
+    WrittenFileOut,
 )
+from agnostic_context.application.crawl import CrawlRequest, CrawlUrl
+from agnostic_context.application.file_writes import Upload, WriteFiles
 from agnostic_context.application.files import FindFileProvenance
 from agnostic_context.application.knowledge import ListContent, ListKnowledgeBases
 from agnostic_context.application.learnings import DataSubjectRequest, DeleteUserLearnings, LearningCounts
@@ -81,9 +89,36 @@ async def optimize_memories(
     summary="Knowledge bases with entry counts, vector databases and the agents and teams that read them",
 )
 async def knowledge_bases(
-    instance: str, principal: FromDishka[Principal], use_case: FromDishka[ListKnowledgeBases]
+    instance: str,
+    principal: FromDishka[Principal],
+    use_case: FromDishka[ListKnowledgeBases],
+    crawl: FromDishka[CrawlUrl],
 ) -> KnowledgeBasesOut:
-    return KnowledgeBasesOut(bases=[KnowledgeBaseOut.of(base) for base in await use_case(principal, instance)])
+    bases = [KnowledgeBaseOut.of(base) for base in await use_case(principal, instance)]
+    return KnowledgeBasesOut(bases=bases, crawl=await crawl.available(instance))
+
+
+@router.post(
+    "/{instance}/knowledge/crawl",
+    status_code=status.HTTP_202_ACCEPTED,
+    summary="Add a URL and the same-site pages it links to, up to `levels` deep (needs knowledge:write and the bridge)",
+)
+async def crawl_url(
+    instance: str,
+    body: CrawlIn,
+    principal: FromDishka[Principal],
+    use_case: FromDishka[CrawlUrl],
+    knowledge_id: str | None = None,
+) -> CrawlOut:
+    request = CrawlRequest(
+        url=body.url.strip(),
+        levels=body.levels,
+        name=body.name,
+        description=body.description,
+        metadata=body.metadata,
+        chunker=body.chunker,
+    )
+    return CrawlOut.of(await use_case(principal, instance, knowledge_id, request))
 
 
 @router.get(
@@ -157,6 +192,55 @@ async def file_provenance(
 ) -> FileProvenanceOut:
     provenance, reason = await use_case(principal, instance, path, namespace=namespace)
     return FileProvenanceOut.of(path, provenance, reason)
+
+
+@router.get(
+    "/{instance}/files/write-support",
+    summary="Whether you can upload files and create folders here, and the upload limits",
+)
+async def file_write_support(
+    instance: str, principal: FromDishka[Principal], use_case: FromDishka[WriteFiles]
+) -> FileWriteSupportOut:
+    return FileWriteSupportOut.of(await use_case.support(principal, instance))
+
+
+@router.post(
+    "/{instance}/files/folders",
+    status_code=status.HTTP_201_CREATED,
+    summary="Create a folder in an agent filesystem (needs filesystem:write and the bridge)",
+)
+async def create_folder(
+    instance: str, body: FolderIn, principal: FromDishka[Principal], use_case: FromDishka[WriteFiles]
+) -> WrittenFileOut:
+    written = await use_case.create_folder(principal, instance, body.namespace, body.path, user_id=body.user_id)
+    return WrittenFileOut.of(written)
+
+
+@router.post(
+    "/{instance}/files/uploads",
+    status_code=status.HTTP_201_CREATED,
+    summary="Upload text files into a folder of an agent filesystem (needs filesystem:write and the bridge)",
+)
+async def upload_files(
+    instance: str,
+    principal: FromDishka[Principal],
+    use_case: FromDishka[WriteFiles],
+    namespace: Annotated[str, Form(min_length=1, max_length=255)],
+    files: Annotated[list[UploadFile], File(description="Text files, each within the upload size limit")],
+    directory: Annotated[str, Form(max_length=1024, description="Folder to upload into; the root when empty")] = "",
+    overwrite: Annotated[bool, Form(description="Replace files that exist instead of skipping them")] = False,
+    user_id: Annotated[str | None, Form(description="User partition (admins only)")] = None,
+) -> UploadOut:
+    limit = use_case.max_bytes
+    uploads: list[Upload] = []
+    for file in files:
+        # One byte past the limit is enough to know a file is too large, without reading all of it.
+        data = await file.read(limit + 1)
+        uploads.append(Upload(name=file.filename or "untitled.txt", data=data[:limit], truncated=len(data) > limit))
+    results = await use_case.upload(
+        principal, instance, namespace, directory, uploads, overwrite=overwrite, user_id=user_id or None
+    )
+    return UploadOut.of(results)
 
 
 @org_router.post(

@@ -1,8 +1,15 @@
-// AgentOS file-system routes through the gateway (read-only in AgentOS 3.1). Query keys are
-// `[instance, "agentos", "files", …]`.
-import { gatewayJson, type AgentOS } from "@agnostic/api";
+// AgentOS file-system routes through the gateway for reading, and the control plane's write routes (which
+// need agnostic-bridge on the instance) for uploads and new folders. Query keys are
+// `[instance, "agentos", "files", …]`, so a write refreshes every listing at once.
+import {
+  contextCreateFolderMutation,
+  contextFileWriteSupportOptions,
+  contextUploadFilesMutation,
+  gatewayJson,
+  type AgentOS,
+} from "@agnostic/api";
 import { STALE_TIME } from "@agnostic/core";
-import { skipToken, useQuery } from "@tanstack/react-query";
+import { skipToken, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 export type Entry = AgentOS.FileSystemEntry;
 export type Namespace = AgentOS.FileSystemNamespace;
@@ -79,6 +86,37 @@ export function useSearchFiles(
         : skipToken,
     staleTime: STALE_TIME.list,
   });
+}
+
+/** Written by "New folder" so an empty folder exists in stores that only hold files; never listed. */
+export const FOLDER_MARKER = ".keep";
+
+export function visible(entry: Entry): boolean {
+  return baseName(entry.path) !== FOLDER_MARKER;
+}
+
+/** Whether uploads and new folders work here for you, and the upload limits. */
+export function useWriteSupport(instance: string) {
+  const options = contextFileWriteSupportOptions({ path: { instance } });
+  return useQuery({
+    ...options,
+    queryFn: instance ? (options.queryFn ?? skipToken) : skipToken,
+    staleTime: STALE_TIME.config,
+  });
+}
+
+/** Upload and new-folder mutations; both refresh the listings and the tree. */
+export function useFileWrites(instance: string) {
+  const client = useQueryClient();
+  const refresh = () => client.invalidateQueries({ queryKey: [instance, "agentos", "files"] });
+  const upload = useMutation({ ...contextUploadFilesMutation(), onSuccess: refresh });
+  const createFolder = useMutation({ ...contextCreateFolderMutation(), onSuccess: refresh });
+  return { upload, createFolder };
+}
+
+/** "reports" + "daily-brief" → "reports/daily-brief". */
+export function joinPath(directory: string, name: string): string {
+  return [directory, name.trim()].filter(Boolean).join("/");
 }
 
 /** "reports/daily-brief/2026-10-30.md" → "2026-10-30.md". */

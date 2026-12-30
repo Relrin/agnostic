@@ -7,18 +7,10 @@ import {
   problemCode,
 } from "@agnostic/api";
 import { formatDateTime, withQueryFn } from "@agnostic/core";
-import {
-  Callout,
-  ErrorState,
-  LoadingRows,
-  PageIntro,
-  Tabs,
-  TabsContent,
-  TabsList,
-  TabsTrigger,
-} from "@agnostic/ui";
+import { Callout, cn, ErrorState, LoadingRows, PageIntro } from "@agnostic/ui";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useNavigate, useParams } from "@tanstack/react-router";
+import { Link, useNavigate, useParams } from "@tanstack/react-router";
+import { Fragment, type ReactNode } from "react";
 
 import { ApprovalsSection, NotificationsSection } from "./control-sections";
 import {
@@ -27,25 +19,81 @@ import {
   DangerZone,
   DatabasesSection,
   InterfacesSection,
-  SectionJson,
+  QueueSection,
+  TracingSection,
 } from "./sections";
 
+/** Sections in nav order; `group` 1 sits under a divider (control-plane settings, not the runtime's). */
 export const SECTIONS = [
-  { id: "connection", label: "Connection" },
-  { id: "authorization", label: "Authorization" },
-  { id: "databases", label: "Databases" },
-  { id: "interfaces", label: "Interfaces" },
-  { id: "tracing", label: "Tracing" },
-  { id: "queue", label: "Queue" },
-  { id: "approvals", label: "Approvals" },
-  { id: "notifications", label: "Notifications" },
-  { id: "danger", label: "Danger zone" },
+  { id: "connection", label: "Connection", group: 0 },
+  { id: "authorization", label: "Authorization", group: 0 },
+  { id: "databases", label: "Databases", group: 0 },
+  { id: "interfaces", label: "Interfaces", group: 0 },
+  { id: "tracing", label: "Tracing", group: 0 },
+  { id: "queue", label: "Queue", group: 0 },
+  { id: "danger", label: "Danger zone", group: 0 },
+  { id: "approvals", label: "Approvals", group: 1 },
+  { id: "notifications", label: "Notifications", group: 1 },
 ] as const;
 
 type SectionId = (typeof SECTIONS)[number]["id"];
 
+const CONFIG_SECTIONS: readonly SectionId[] = [
+  "authorization",
+  "databases",
+  "interfaces",
+  "tracing",
+  "queue",
+];
+
+const INFO: Partial<Record<SectionId, ReactNode>> = {
+  connection: "Where the control plane reaches this AgentOS, and what it found the last time it checked.",
+  authorization:
+    "How this runtime checks who is calling. Settings defined in the AgentOS app code are read-only here.",
+  interfaces:
+    "Where agents are reachable besides this control plane. Defined in the AgentOS app code and read-only here.",
+  tracing: "OpenTelemetry spans stored in your database, following OpenInference conventions.",
+  queue: "Durable background execution, configured in the AgentOS app code and read-only here.",
+};
+
 function isSection(value: string | undefined): value is SectionId {
   return SECTIONS.some((section) => section.id === value);
+}
+
+function SettingsNav({ instance, current }: { instance: string; current: SectionId }) {
+  return (
+    <nav
+      aria-label="Settings sections"
+      className="flex shrink-0 gap-0.5 overflow-x-auto border-b border-border-subtle px-3 py-2 lg:w-[220px] lg:flex-col lg:overflow-visible lg:border-r lg:border-b-0 lg:py-6"
+    >
+      {SECTIONS.map((item, index) => {
+        const active = item.id === current;
+        const divider = index > 0 && SECTIONS[index - 1]?.group !== item.group;
+        return (
+          <Fragment key={item.id}>
+            {divider && (
+              <span
+                role="separator"
+                className="mx-1 w-px shrink-0 self-stretch bg-border-subtle lg:mx-3 lg:my-2 lg:h-px lg:w-auto"
+              />
+            )}
+            <Link
+              to={`/i/${encodeURIComponent(instance)}/settings/${item.id}`}
+              aria-current={active ? "page" : undefined}
+              className={cn(
+                "flex h-8 shrink-0 items-center rounded-button px-3 text-[14px] whitespace-nowrap no-underline",
+                active ? "bg-track text-fg" : "hover:bg-[rgb(236_237_239/0.04)]",
+                !active && (item.id === "danger" ? "text-danger" : "text-fg-secondary hover:text-fg"),
+                active && item.id === "danger" && "text-danger",
+              )}
+            >
+              {item.label}
+            </Link>
+          </Fragment>
+        );
+      })}
+    </nav>
+  );
 }
 
 /** `/i/:instance/settings/:section`: the instance's connection, trust and the runtime's real `/config`. */
@@ -61,24 +109,27 @@ export function SettingsPage() {
   const health = useQuery(withQueryFn(instancesGetHealthOptions({ path: { instance: ref } })));
   const config = useQuery({
     ...withQueryFn(instancesGetConfigOptions({ path: { instance: ref } })),
-    enabled: ["databases", "interfaces", "tracing", "queue"].includes(section),
+    enabled: CONFIG_SECTIONS.includes(section),
     retry: false,
   });
 
   if (instance.isPending) {
     return (
-      <div className="mx-auto w-full max-w-[1100px] px-8 pt-6">
+      <div className="w-full px-8 pt-6">
         <LoadingRows rows={6} label="Loading settings" />
       </div>
     );
   }
   if (instance.isError) {
     return (
-      <div className="mx-auto w-full max-w-[1100px] px-8 pt-6">
+      <div className="w-full px-8 pt-6">
         <ErrorState reason={describeError(instance.error).reason} onRetry={() => void instance.refetch()} />
       </div>
     );
   }
+
+  const label = SECTIONS.find((item) => item.id === section)?.label ?? "Settings";
+  const snapshot = config.data?.fetched_at;
 
   const configBody = () => {
     if (config.isPending) return <LoadingRows rows={4} label="Loading /config" />;
@@ -89,7 +140,7 @@ export function SettingsPage() {
     if (!config.data.fetched_at) {
       return (
         <Callout tone="availability">
-          No /config snapshot yet. Run Test connection on the Connection tab.
+          No /config snapshot yet. Run Test connection in the Connection section.
         </Callout>
       );
     }
@@ -97,63 +148,34 @@ export function SettingsPage() {
       case "databases":
         return <DatabasesSection instance={instance.data} config={config.data} />;
       case "interfaces":
-        return <InterfacesSection config={config.data} />;
+        return (
+          <InterfacesSection
+            config={config.data}
+            mcpEnabled={
+              health.data?.capabilities.some((item) => item.name === "mcp" && item.status === "available") ??
+              false
+            }
+          />
+        );
       case "tracing":
-        return (
-          <SectionJson
-            title="Tracing"
-            value={config.data.sections.traces}
-            empty="Tracing is off: pass tracing=True to AgentOS. Traces can contain prompts and tool arguments; viewing them needs traces:read."
-          />
-        );
+        return <TracingSection value={config.data.sections.traces} />;
       default:
-        return (
-          <SectionJson
-            title="Queue"
-            value={config.data.sections.queue}
-            empty="No queue section: runs execute in-process. QueueConfig(durable=True) adds a durable queue."
-          />
-        );
+        return <QueueSection value={config.data.sections.queue} />;
     }
   };
 
-  return (
-    <div className="mx-auto flex w-full max-w-[1100px] flex-col gap-6 px-8 pt-6 pb-10">
-      <PageIntro title={`Settings · ${instance.data.display_name}`}>
-        Connection, trust and what the runtime reports in /config.
-        {config.data?.fetched_at ? ` Snapshot from ${formatDateTime(config.data.fetched_at)}.` : ""}
-      </PageIntro>
-      <Tabs
-        value={section}
-        onValueChange={(value) => {
-          void navigate({ to: "/i/$instance/settings/$section", params: { instance: ref, section: value } });
-        }}
-      >
-        <TabsList aria-label="Settings sections" className="flex-wrap">
-          {SECTIONS.map((item) => (
-            <TabsTrigger key={item.id} value={item.id}>
-              {item.label}
-            </TabsTrigger>
-          ))}
-        </TabsList>
-        <TabsContent value="connection" className="pt-5">
-          <ConnectionSection instance={instance.data} capabilities={health.data?.capabilities ?? []} />
-        </TabsContent>
-        <TabsContent value="authorization" className="pt-5">
-          <AuthorizationSection instance={instance.data} />
-        </TabsContent>
-        {(["databases", "interfaces", "tracing", "queue"] as const).map((id) => (
-          <TabsContent key={id} value={id} className="pt-5">
-            {section === id && configBody()}
-          </TabsContent>
-        ))}
-        <TabsContent value="approvals" className="pt-5">
-          {section === "approvals" && <ApprovalsSection instance={instance.data} />}
-        </TabsContent>
-        <TabsContent value="notifications" className="pt-5">
-          {section === "notifications" && <NotificationsSection />}
-        </TabsContent>
-        <TabsContent value="danger" className="pt-5">
+  const body = () => {
+    switch (section) {
+      case "connection":
+        return <ConnectionSection instance={instance.data} capabilities={health.data?.capabilities ?? []} />;
+      case "authorization":
+        return <AuthorizationSection instance={instance.data} config={config.data} />;
+      case "approvals":
+        return <ApprovalsSection instance={instance.data} />;
+      case "notifications":
+        return <NotificationsSection />;
+      case "danger":
+        return (
           <DangerZone
             instance={instance.data}
             onDeleted={() => {
@@ -161,8 +183,37 @@ export function SettingsPage() {
               void navigate({ to: "/instances" });
             }}
           />
-        </TabsContent>
-      </Tabs>
+        );
+      default:
+        return configBody();
+    }
+  };
+
+  return (
+    <div className="flex min-h-full w-full flex-col lg:flex-row">
+      <SettingsNav instance={ref} current={section} />
+      <div className="min-w-0 flex-1 px-6 pt-6 pb-10">
+        <div className="flex max-w-[820px] flex-col gap-6">
+          <PageIntro
+            title={label}
+            info={INFO[section]}
+            infoLabel={`About ${label.toLowerCase()}`}
+            meta={
+              CONFIG_SECTIONS.includes(section) && section !== "authorization" && snapshot
+                ? `From /config, fetched ${formatDateTime(snapshot)}`
+                : undefined
+            }
+            actions={
+              section === "queue" ? (
+                <Link to={`/i/${encodeURIComponent(ref)}/queue`} className="text-[13px]">
+                  Open Queue
+                </Link>
+              ) : undefined
+            }
+          />
+          {body()}
+        </div>
+      </div>
     </div>
   );
 }

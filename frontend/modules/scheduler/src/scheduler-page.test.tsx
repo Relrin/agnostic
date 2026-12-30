@@ -51,7 +51,9 @@ describe("SchedulerPage", () => {
     open();
     const banner = (await screen.findByText(/daily-brief failed twice/)).closest('[role="alert"]');
     if (!(banner instanceof HTMLElement)) throw new Error("The failure banner is not an alert");
-    expect(banner).toHaveTextContent("Timed out in web_search after 30 s. The schedule is still enabled.");
+    expect(banner).toHaveTextContent(
+      "Timed out in web_search after 30 s. The schedule stays enabled until someone disables it.",
+    );
     expect(within(banner).getByRole("link", { name: "Open trace" })).toHaveAttribute(
       "href",
       "/i/prod-agentos/traces?run_id=run_db5",
@@ -61,15 +63,18 @@ describe("SchedulerPage", () => {
     expect(within(table).getByText("Every 30 minutes, 08:00–18:59, Monday to Friday")).toBeInTheDocument();
     expect(within(table).getByText("*/30 8-18 * * 1-5 · America/New_York")).toBeInTheDocument();
     expect(within(table).getByText("workflow · daily-brief")).toBeInTheDocument();
-    expect(within(table).getByText("ERROR ×2")).toBeInTheDocument();
-    expect(within(table).getByText("NO RUNS")).toBeInTheDocument();
+    expect(within(table).getByText("Error ×2")).toBeInTheDocument();
+    expect(within(table).getByText("No runs yet")).toBeInTheDocument();
     expect(within(table).getByText("Disabled")).toBeInTheDocument();
     expect(within(table).getByRole("switch", { name: "Enable churn-digest" })).not.toBeChecked();
     expect(within(table).getByRole("switch", { name: "Enable kb-sync" })).toBeChecked();
     expect(
       screen.getByText("GET /schedules · 5 schedules · enable and disable need schedules:write"),
     ).toBeInTheDocument();
-    expect(await screen.findByText("Scheduler running · polls every 15 s")).toBeInTheDocument();
+    expect(await screen.findByText("Scheduler running")).toHaveAttribute(
+      "title",
+      "Checks for due schedules every 15 s",
+    );
 
     // The first schedule is open: its failures and run history.
     const aside = screen.getByRole("complementary", { name: "Schedule details" });
@@ -80,6 +85,44 @@ describe("SchedulerPage", () => {
     const runs = await within(aside).findByRole("list", { name: "Runs" });
     expect(within(runs).getByText("retry 1 of 1")).toBeInTheDocument();
     expect(within(runs).getByText("31.2 s")).toBeInTheDocument();
+  });
+
+  it("opens the first schedule by default and marks its row as selected", async () => {
+    open();
+    const table = await screen.findByRole("table", { name: "Schedules" });
+    const rows = await within(table).findAllByRole("row");
+    // Row 0 is the header; the first schedule is selected without a click.
+    expect(rows[1]).toHaveAttribute("aria-selected", "true");
+    expect(rows[2]).toHaveAttribute("aria-selected", "false");
+    const aside = screen.getByRole("complementary", { name: "Schedule details" });
+    expect(within(aside).getByRole("heading", { name: "daily-brief" })).toBeInTheDocument();
+    expect(within(aside).getByRole("button", { name: "Trigger now" })).toBeInTheDocument();
+    expect(within(table).getByRole("columnheader", { name: "Enabled" })).toBeInTheDocument();
+  });
+
+  it("enables a schedule from its row switch without opening it", async () => {
+    const user = userEvent.setup();
+    let enabled: string | undefined;
+    server.use(
+      http.post(`${API}/instances/:instance/schedules/:id/enable`, ({ params }) => {
+        enabled = String(params.id);
+        // Falls through to the stateful sample handler.
+      }),
+    );
+    open();
+    const toggle = await screen.findByRole("switch", { name: "Enable churn-digest" });
+    await waitFor(() => {
+      expect(toggle).toBeEnabled();
+    });
+    await user.click(toggle);
+    await waitFor(() => {
+      expect(screen.getByRole("switch", { name: "Enable churn-digest" })).toBeChecked();
+    });
+    expect(enabled).toBeDefined();
+    // Enabling asks nothing, and the open schedule stays the same.
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    const aside = screen.getByRole("complementary", { name: "Schedule details" });
+    expect(within(aside).getByRole("heading", { name: "daily-brief" })).toBeInTheDocument();
   });
 
   it("shows when a schedule runs, in local time and UTC, with the daylight-saving note", async () => {

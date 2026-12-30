@@ -18,7 +18,7 @@ import {
   Badge,
   Button,
   Callout,
-  EnvBadge,
+  DetailAside,
   ErrorState,
   Field,
   Input,
@@ -28,16 +28,14 @@ import {
   SelectItem,
   SelectTrigger,
   SelectValue,
-  Sheet,
-  SheetContent,
-  SheetDescription,
-  SheetTitle,
   Textarea,
   toast,
 } from "@agnostic/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useId, useState, type ReactNode, type SubmitEvent } from "react";
+import { X } from "lucide-react";
+import { useEffect, useId, useRef, useState, type ReactNode, type SubmitEvent } from "react";
 
+import { InstanceHeading } from "./access-text";
 import { ConfirmDialog } from "./confirm-dialog";
 import { GrantFields, draftGrant, draftReady, emptyDraft, type GrantDraft } from "./grant-fields";
 import {
@@ -47,9 +45,8 @@ import {
   groupBindings,
   instanceSlug,
   refreshDirectory,
-  roleColor,
+  useScimSource,
   type Directory,
-  type PeopleSearch,
 } from "./people-api";
 
 function Section({ title, action, children }: { title: string; action?: ReactNode; children: ReactNode }) {
@@ -57,7 +54,7 @@ function Section({ title, action, children }: { title: string; action?: ReactNod
   return (
     <section aria-labelledby={id} className="flex flex-col gap-2">
       <div className="flex items-center justify-between gap-2">
-        <h3 id={id} className="text-[13.5px] font-semibold">
+        <h3 id={id} className="text-[14px] font-medium">
           {title}
         </h3>
         {action}
@@ -67,10 +64,16 @@ function Section({ title, action, children }: { title: string; action?: ReactNod
   );
 }
 
-function sourceLine(group: GroupDetailOut): string {
+/** "Synced from Okta group `support-ai` · 8 members", or "Manual group · 3 members". */
+function SourceLine({ group, provider }: { group: GroupDetailOut; provider: string | undefined }) {
   const count = `${String(group.member_count)} member${group.member_count === 1 ? "" : "s"}`;
-  if (!group.synced) return `${count} · manual group`;
-  return `${count} · synced from ${group.external_name ?? "the IdP"} (${group.sync_label})`;
+  if (!group.synced) return <>Manual group · {count}</>;
+  return (
+    <>
+      Synced from {provider ?? "the IdP"} group{" "}
+      <code className="font-mono text-[12px]">{group.external_name ?? group.sync_label}</code> · {count}
+    </>
+  );
 }
 
 function DetailsForm({ group, onSaved }: { group: GroupDetailOut; onSaved: () => Promise<void> }) {
@@ -152,8 +155,9 @@ function Bindings({ group, directory }: { group: GroupDetailOut; directory: Dire
       action={
         canBind && !adding ? (
           <Button
-            variant="link"
+            variant="ghost"
             size="28"
+            className="text-fg"
             onClick={() => {
               setAdding(true);
             }}
@@ -164,34 +168,31 @@ function Bindings({ group, directory }: { group: GroupDetailOut; directory: Dire
       }
     >
       {bindings.length === 0 ? (
-        <p className="text-[12.5px] text-fg-muted">
+        <p className="text-[13px] text-fg-muted">
           No role bindings: being in {group.name} doesn't give access yet.
         </p>
       ) : (
         <ul
           aria-label="Role bindings"
-          className="flex flex-col divide-y divide-divider-row rounded-tile border border-border"
+          className="flex flex-col divide-y divide-border-subtle rounded-card border border-border-subtle bg-surface"
         >
           {bindings.map((binding) => {
             const instance = findInstance(directory.allInstances, binding.instance_id);
-            const color = roleColor(binding.role_id, directory.allRoles);
             const ends = endsLabel(binding.expires_at);
             const name = grantName(binding, directory.allRoles);
             return (
-              <li key={binding.id} className="flex flex-wrap items-center gap-2 px-3 py-2 text-[13px]">
-                <span className="font-mono text-[12.5px]">{instance?.slug ?? "all instances"}</span>
-                {instance && <EnvBadge env={instance.env_tag} />}
-                <span aria-hidden className="text-fg-muted">
-                  →
+              <li key={binding.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 p-3 text-[13px]">
+                <span className="min-w-0 flex-1">
+                  {instance ? (
+                    <InstanceHeading instance={instance} />
+                  ) : (
+                    <span className="text-fg-secondary">All instances</span>
+                  )}
                 </span>
-                {color && (
-                  <span aria-hidden className="size-2 rounded-full" style={{ backgroundColor: color }} />
-                )}
-                <span className={binding.role_id ? "font-semibold" : "font-mono text-[12.5px]"}>{name}</span>
+                <span className={binding.role_id ? "font-medium" : "font-mono text-[12px]"}>{name}</span>
                 {ends && <span className="text-[12px] text-warning">{ends}</span>}
                 {canBind && (
                   <Button
-                    className="ml-auto"
                     size="28"
                     variant="destructive-text"
                     aria-label={`Remove ${name} on ${instance?.slug ?? "all instances"}`}
@@ -258,19 +259,19 @@ function ApprovalRoutes({ group, directory }: { group: GroupDetailOut; directory
       {routes.isPending ? (
         <LoadingRows rows={1} label="Loading approval routes" />
       ) : routes.isError ? (
-        <p className="text-[12.5px] text-fg-muted">{describeError(routes.error).reason}</p>
+        <p className="text-[13px] text-fg-muted">{describeError(routes.error).reason}</p>
       ) : routes.data.length === 0 ? (
-        <p className="text-[12.5px] text-fg-muted">No approval routing rules name {group.name}.</p>
+        <p className="text-[13px] text-fg-muted">No approval routing rules name {group.name}.</p>
       ) : (
         <ul aria-label="Approval routes" className="flex flex-col gap-2">
           {routes.data.map((route) => (
-            <li key={route.id} className="flex flex-col gap-0.5 rounded-tile border border-border px-3 py-2">
-              <span className="flex flex-wrap items-center gap-2 text-[13px]">
-                <code className="font-mono font-semibold">{route.tool_name ?? "every tool"}</code>
+            <li key={route.id} className="flex flex-col gap-0.5 text-[13px]">
+              <span className="flex flex-wrap items-center gap-2">
+                <code className="font-mono">{route.tool_name ?? "every tool"}</code>
                 <span className="text-fg-muted">·</span>
-                <span className="font-medium">{route.name}</span>
+                <span>{route.name}</span>
               </span>
-              <span className="text-[12px] text-fg-muted">
+              <span className="text-fg-muted">
                 on {instanceSlug(directory.allInstances, route.instance_id)}
                 {route.component_ids.length > 0 && ` · ${route.component_ids.join(" and ")}`} · any member can
                 resolve
@@ -296,12 +297,12 @@ function Members({ group, directory }: { group: GroupDetailOut; directory: Direc
   return (
     <Section title="Members">
       {group.synced && (
-        <p className="text-[12.5px] text-fg-secondary">
+        <p className="text-[13px] text-fg-secondary">
           Membership comes from the IdP and is read-only here; owners can still be set.
         </p>
       )}
       {group.members.length === 0 ? (
-        <p className="text-[12.5px] text-fg-muted">Nobody is in {group.name} yet.</p>
+        <p className="text-[13px] text-fg-muted">Nobody is in {group.name} yet.</p>
       ) : (
         <ul aria-label="Group members" className="flex flex-col gap-1.5">
           {group.members.map((member) => {
@@ -312,7 +313,7 @@ function Members({ group, directory }: { group: GroupDetailOut; directory: Direc
                 <div className="flex min-w-0 flex-col">
                   <span className="flex items-center gap-1.5 font-medium">
                     {member.display_name}
-                    {owner && <Badge tone="success">owner</Badge>}
+                    {owner && <Badge tone="success">Owner</Badge>}
                   </span>
                   <span className="truncate text-[12px] text-fg-muted">{member.email}</span>
                 </div>
@@ -392,105 +393,134 @@ function Members({ group, directory }: { group: GroupDetailOut; directory: Direc
 export function GroupAside({
   groupId,
   directory,
-  go,
+  onClose,
+  onDeleted,
+  focusHeading,
+  onFocused,
 }: {
   groupId: string;
   directory: Directory;
-  go: (next: Partial<PeopleSearch>) => void;
+  /** Absent when the aside shows the default group, which there's nothing to close back to. */
+  onClose?: (() => void) | undefined;
+  onDeleted: () => void;
+  /** Move focus to the heading once it's there (the aside before it went away while focus was inside). */
+  focusHeading: boolean;
+  onFocused: () => void;
 }) {
   const client = useQueryClient();
   const canWrite = useCan("org:members:write").allowed === true;
+  const scim = useScimSource();
+  const heading = useRef<HTMLHeadingElement>(null);
   const [deleting, setDeleting] = useState(false);
   const detail = useQuery({
     ...withQueryFn(directoryGetGroupOptions({ path: { group_id: groupId } })),
     staleTime: STALE_TIME.list,
   });
-  const close = () => {
-    go({ group: undefined });
-  };
   const remove = useMutation({
     ...directoryDeleteGroupMutation(),
     onSuccess: async () => {
       toast.success(`Deleted ${detail.data?.name ?? "the group"}`);
       setDeleting(false);
-      close();
+      onDeleted();
       await refreshDirectory(client);
     },
   });
   const group = detail.data;
   const bindings = group ? groupBindings(group.id, directory.allBindings).length : 0;
+  const loaded = group !== undefined;
+
+  useEffect(() => {
+    if (!focusHeading || !loaded) return;
+    heading.current?.focus();
+    onFocused();
+  }, [focusHeading, loaded, onFocused]);
+
+  const close = onClose && (
+    <Button variant="icon" size="32" aria-label="Close details" onClick={onClose}>
+      <X aria-hidden />
+    </Button>
+  );
+
+  // One aside element across loading, error and loaded states, so focus and screen-reader position survive.
+  if (detail.isPending || detail.isError || !group) {
+    return (
+      <DetailAside
+        label="Group details"
+        header={
+          <div className="flex items-start gap-3">
+            <h2 className="min-w-0 flex-1 text-[16px] font-medium">Group</h2>
+            {close}
+          </div>
+        }
+      >
+        {detail.isPending ? (
+          <LoadingRows rows={4} label="Loading group" />
+        ) : (
+          <ErrorState {...describeError(detail.error)} onRetry={() => void detail.refetch()} />
+        )}
+      </DetailAside>
+    );
+  }
 
   return (
-    <Sheet
-      open
-      onOpenChange={(open) => {
-        if (!open) close();
-      }}
+    <DetailAside
+      label={`${group.name} group details`}
+      header={
+        <div className="flex items-start gap-3">
+          <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+            <h2 ref={heading} tabIndex={-1} className="text-[16px] font-medium break-words">
+              {group.name}
+            </h2>
+            <span className="text-[13px] text-fg-secondary">
+              <SourceLine group={group} provider={scim?.provider} />
+            </span>
+          </div>
+          {close}
+        </div>
+      }
+      footer={
+        canWrite ? (
+          <Button
+            variant="destructive-text"
+            size="32"
+            onClick={() => {
+              setDeleting(true);
+            }}
+          >
+            Delete group
+          </Button>
+        ) : undefined
+      }
     >
-      <SheetContent className="w-[min(520px,100%)] overflow-y-auto">
-        {detail.isPending ? (
-          <>
-            <SheetTitle className="sr-only">Group details</SheetTitle>
-            <SheetDescription className="sr-only">Loading</SheetDescription>
-            <LoadingRows rows={4} label="Loading group" />
-          </>
-        ) : detail.isError || !group ? (
-          <>
-            <SheetTitle className="text-[16px] font-semibold">Group</SheetTitle>
-            <SheetDescription className="sr-only">Not available</SheetDescription>
-            <ErrorState {...describeError(detail.error)} onRetry={() => void detail.refetch()} />
-          </>
+      <div className="flex flex-col gap-6">
+        {canWrite && !group.synced ? (
+          <DetailsForm
+            key={`${group.name}:${group.description}`}
+            group={group}
+            onSaved={() => refreshDirectory(client)}
+          />
         ) : (
-          <>
-            <div className="flex flex-col gap-0.5 pr-8">
-              <SheetTitle className="text-[16px] font-semibold">{group.name}</SheetTitle>
-              <SheetDescription className="text-[12.5px] text-fg-secondary">
-                {sourceLine(group)}
-              </SheetDescription>
-            </div>
-            {canWrite && !group.synced ? (
-              <DetailsForm
-                key={`${group.name}:${group.description}`}
-                group={group}
-                onSaved={() => refreshDirectory(client)}
-              />
-            ) : (
-              group.description && <p className="text-[13px] text-fg-secondary">{group.description}</p>
-            )}
-            <Bindings group={group} directory={directory} />
-            <ApprovalRoutes group={group} directory={directory} />
-            <Members group={group} directory={directory} />
-            {canWrite && (
-              <div className="mt-auto flex justify-start border-t border-border-subtle pt-4">
-                <Button
-                  variant="destructive-text"
-                  onClick={() => {
-                    setDeleting(true);
-                  }}
-                >
-                  Delete group
-                </Button>
-              </div>
-            )}
-            <ConfirmDialog
-              open={deleting}
-              onOpenChange={setDeleting}
-              title={`Delete ${group.name}?`}
-              confirmLabel="Delete group"
-              pending={remove.isPending}
-              onConfirm={() => {
-                remove.mutate({ path: { group_id: group.id } });
-              }}
-            >
-              Its {bindings} role binding{bindings === 1 ? " is" : "s are"} removed too, so its{" "}
-              {group.member_count} member{group.member_count === 1 ? "" : "s"} lose the access they had
-              through it.
-              {group.synced && " A synced group comes back on the next sync unless it's removed in the IdP."}
-            </ConfirmDialog>
-            {remove.error && <Callout tone="danger">{describeError(remove.error).reason}</Callout>}
-          </>
+          group.description && <p className="text-[13px] text-fg-secondary">{group.description}</p>
         )}
-      </SheetContent>
-    </Sheet>
+        <Bindings group={group} directory={directory} />
+        <ApprovalRoutes group={group} directory={directory} />
+        <Members group={group} directory={directory} />
+        {remove.error && <Callout tone="danger">{describeError(remove.error).reason}</Callout>}
+      </div>
+      <ConfirmDialog
+        open={deleting}
+        onOpenChange={setDeleting}
+        title={`Delete ${group.name}?`}
+        confirmLabel="Delete group"
+        pending={remove.isPending}
+        onConfirm={() => {
+          remove.mutate({ path: { group_id: group.id } });
+        }}
+      >
+        Its {bindings} role binding{bindings === 1 ? " is" : "s are"} removed too, so its {group.member_count}{" "}
+        member{group.member_count === 1 ? "" : "s"} lose the access they had through it.
+        {group.synced && " A synced group comes back on the next sync unless it's removed in the IdP."}
+      </ConfirmDialog>
+    </DetailAside>
   );
 }

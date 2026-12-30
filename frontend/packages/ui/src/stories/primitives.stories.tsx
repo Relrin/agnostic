@@ -4,11 +4,14 @@ import { useState } from "react";
 
 import { Badge, StatusPill } from "../primitives/badge";
 import { Button } from "../primitives/button";
+import { NativeSelect, Switch } from "../primitives/form";
+import { InfoTip } from "../primitives/info-tip";
 import { Input } from "../primitives/input";
 import { SegmentedControl } from "../primitives/segmented-control";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../primitives/select";
 import { Avatar, Breadcrumb, Callout, Kbd, Skeleton } from "../primitives/small";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "../primitives/tabs";
+import { KindLabel } from "../patterns/entity-kind";
 
 const meta = { title: "Primitives/Overview" } satisfies Meta;
 export default meta;
@@ -55,6 +58,7 @@ export const Badges: Story = {
       {["COMPLETED", "RUNNING", "PAUSED", "FAILED", "DRAFT", "unknown"].map((status) => (
         <StatusPill key={status} status={status} />
       ))}
+      <StatusPill status="COMPLETED" quietWhenOk />
       <Badge tone="outline">tool</Badge>
     </div>
   ),
@@ -163,6 +167,59 @@ export const Feedback: Story = {
         items={[{ label: "Studio" }, { label: "Agents" }, { label: "support-triage", mono: true }]}
       />
       <Skeleton className="h-9 w-full" />
+    </div>
+  ),
+};
+
+export const Switches: Story = {
+  render: function Render() {
+    const [on, setOn] = useState(true);
+    return (
+      <div className="flex max-w-md flex-col gap-4">
+        <Switch size="sm" checked={on} onCheckedChange={setOn} label="Enable daily-brief" hideLabel />
+        <Switch
+          size="md"
+          checked={on}
+          onCheckedChange={setOn}
+          label="Require this eval to pass before publishing"
+          description="v4 draft (8.40) would be blocked from publishing"
+        />
+      </div>
+    );
+  },
+};
+
+export const NativeSelects: Story = {
+  render: () => (
+    <div className="flex max-w-xs flex-col gap-1">
+      <label htmlFor="story-native" className="text-[13px] text-fg-secondary">
+        Database
+      </label>
+      <NativeSelect id="story-native" defaultValue="agno-db">
+        <option value="agno-db">agno-db</option>
+        <option value="traces-db">traces-db</option>
+      </NativeSelect>
+    </div>
+  ),
+};
+
+export const InfoTips: Story = {
+  render: () => (
+    <div className="flex items-center gap-2">
+      <h1 className="text-[24px] font-medium">Sessions</h1>
+      <InfoTip label="About sessions">
+        Every conversation with an agent, team or workflow. Open one to see its runs, state and metrics.
+      </InfoTip>
+    </div>
+  ),
+};
+
+export const KindLabels: Story = {
+  render: () => (
+    <div className="flex gap-4">
+      {["agent", "agent_team", "workflow", "model", "tool", "step"].map((kind) => (
+        <KindLabel key={kind} kind={kind} />
+      ))}
     </div>
   ),
 };

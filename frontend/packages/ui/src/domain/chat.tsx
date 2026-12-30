@@ -400,34 +400,32 @@ export function SessionList({
           onChange={(event) => {
             onSearch(event.target.value);
           }}
-          className="h-8 w-full rounded-control border border-border-input bg-surface pr-2 pl-8 text-[13px] outline-none placeholder:text-fg-faint focus:border-border-strong"
+          className="h-8 w-full rounded-button border border-border-subtle bg-surface pr-3 pl-8 text-[13px] outline-none placeholder:text-fg-faint focus:border-border-strong"
         />
       </div>
       <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto">
         {groups.map((group) => (
           <section key={group.label} className="flex flex-col gap-0.5">
-            <h3 className="px-2 text-[11px] font-semibold tracking-[0.06em] text-fg-faint uppercase">
-              {group.label}
-            </h3>
+            <h3 className="px-3 pb-1 text-[12px] font-medium text-fg-muted">{group.label}</h3>
             <ul className="flex flex-col">
               {group.items.map((item) => (
                 <li key={item.id}>
                   <button
                     type="button"
-                    aria-current={selectedId === item.id ? "true" : undefined}
+                    aria-current={selectedId === item.id ? "page" : undefined}
                     onClick={() => {
                       onSelect(item.id);
                     }}
                     className={cn(
-                      "flex w-full cursor-pointer flex-col gap-0.5 rounded-control px-2 py-1.5 text-left hover:bg-surface-hover",
-                      selectedId === item.id && "bg-surface-selected",
+                      "flex w-full cursor-pointer flex-col gap-0.5 rounded-button px-3 py-2 text-left hover:bg-[rgb(236_237_239/0.04)]",
+                      selectedId === item.id && "bg-track hover:bg-track",
                     )}
                   >
-                    <span className="flex items-center gap-1.5">
-                      <span className="min-w-0 flex-1 truncate text-[13px]">{item.name}</span>
+                    <span className="flex w-full items-center gap-2">
+                      <span className="min-w-0 flex-1 truncate text-[13px] font-medium">{item.name}</span>
                       {item.status && <StatusPill status={item.status} />}
                     </span>
-                    <span className="truncate text-[11.5px] text-fg-muted">{item.meta}</span>
+                    <span className="truncate text-[12px] text-fg-muted">{item.meta}</span>
                   </button>
                 </li>
               ))}
@@ -578,7 +576,7 @@ export function ContextMeter({
       <PopoverContent align="start" side="top" className="w-80 p-3.5" aria-label="Context usage">
         <div className="flex flex-col gap-3 text-[13px]">
           <div className="flex items-baseline justify-between gap-3 tabular-nums">
-            <span className="font-semibold text-fg" style={toneStyle}>
+            <span className="font-medium text-fg" style={toneStyle}>
               {headline ?? `${compact(used)} tokens`}
             </span>
             <span className="text-fg-muted">

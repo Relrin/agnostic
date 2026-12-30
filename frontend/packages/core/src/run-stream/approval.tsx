@@ -93,7 +93,7 @@ function ApprovalItem({
       <ApprovalCard
         toolName={approval.tool_name ?? approval.source_name ?? "step"}
         args={approval.tool_args ?? {}}
-        requested={approval.created_at ? `requested ${formatRelative(approval.created_at)}` : undefined}
+        requested={approval.created_at ? `Requested ${formatRelative(approval.created_at)}` : undefined}
         canDecide={can.allowed === true}
         cannotDecideReason={`Waiting for someone with approvals:write on ${instanceName}.`}
         busy={decide.isPending}
@@ -105,10 +105,11 @@ function ApprovalItem({
           run("reject", undefined, note);
         }}
         outcome={result ? outcomeText(result) : undefined}
-        footer={
+        info={
           can.allowed ? (
             <>
-              Shown because you hold <code className="font-mono">approvals:write</code> on {instanceName}
+              You can approve because you hold <code className="font-mono text-fg">approvals:write</code> on{" "}
+              {instanceName}.
             </>
           ) : undefined
         }
@@ -171,7 +172,8 @@ export function RunApprovals({
           onReject={() => {
             onConfirmDirectly(tool, false);
           }}
-          footer="The tool asks for confirmation before it runs."
+          info="The tool asks for confirmation before it runs. As the one running it, you decide."
+          infoLabel="Why you're asked"
         />
       ))}
     </>

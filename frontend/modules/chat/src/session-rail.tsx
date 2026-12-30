@@ -1,4 +1,5 @@
-// Right rail "Session": ids, runs, started, summary, files, session_state, token tiles, rename, delete.
+// Right rail "Session": ids, started, runs, tokens (the input/output split on hover), summary, files, session state,
+// rename, delete.
 import { describeError } from "@agnostic/api";
 import {
   PermissionGate,
@@ -21,7 +22,9 @@ import {
   JsonView,
   KeyValueList,
   SheetTitle,
+  Tooltip,
   cn,
+  statusLabel,
 } from "@agnostic/ui";
 import { X } from "lucide-react";
 import { useState } from "react";
@@ -72,82 +75,99 @@ export function SessionRail({
     (input !== undefined || output !== undefined ? (input ?? 0) + (output ?? 0) : undefined);
   const summary = summaryText(session);
 
+  const split =
+    input !== undefined || output !== undefined
+      ? `${formatCount(input ?? 0)} input, ${formatCount(output ?? 0)} output`
+      : undefined;
+
   return (
     <aside
       aria-label="Session"
       className={cn(
-        "flex flex-col gap-4 overflow-y-auto",
-        presentation === "rail" ? "w-80 shrink-0 border-l border-border-subtle px-4 py-4" : "min-h-0 flex-1",
+        "flex flex-col gap-6 overflow-y-auto",
+        presentation === "rail"
+          ? "w-80 shrink-0 border-l border-border-subtle bg-inset px-4 pt-4 pb-5"
+          : "min-h-0 flex-1",
       )}
     >
       {presentation === "rail" ? (
         <header className="flex items-center justify-between">
-          <h2 className="text-[14px] font-semibold">Session</h2>
+          <h2 className="text-[16px] font-medium">Session</h2>
           <Button variant="icon" size="28" aria-label="Close session details" onClick={onClose}>
             <X aria-hidden />
           </Button>
         </header>
       ) : (
-        <SheetTitle className="text-[14px] font-semibold">Session</SheetTitle>
+        <SheetTitle className="text-[16px] font-medium">Session</SheetTitle>
       )}
       <KeyValueList
+        className="text-[13px]"
         items={[
-          { key: "session_id", label: "session_id", value: session.session_id, mono: true },
-          { key: "user_id", label: "user_id", value: session.user_id ?? "—", mono: true },
+          { key: "session_id", label: "Session ID", value: session.session_id, mono: true },
+          { key: "user_id", label: "User ID", value: session.user_id ?? "—", mono: true },
+          { key: "started", label: "Started", value: formatWhen(session.created_at) },
           {
             key: "runs",
             label: "Runs",
-            value: `${String(runs.length)}${last?.status ? ` · ${last.status.toLowerCase()}` : ""}`,
+            value: (
+              <span className="tabular-nums">
+                {String(runs.length)}
+                {last?.status && <span className="text-fg-muted"> · {statusLabel(last.status)}</span>}
+              </span>
+            ),
           },
-          { key: "started", label: "Started", value: formatWhen(session.created_at) },
+          {
+            key: "tokens",
+            label: "Tokens",
+            value: split ? (
+              <Tooltip content={split}>
+                {/* A button so keyboard users can reach the split too; screen readers hear it in the name. */}
+                <button
+                  type="button"
+                  className="cursor-help tabular-nums underline decoration-[rgb(236_237_239/0.32)] decoration-dotted underline-offset-3"
+                >
+                  {formatCount(total)}
+                  <span className="sr-only"> ({split})</span>
+                </button>
+              </Tooltip>
+            ) : (
+              <span className="tabular-nums">{formatCount(total)}</span>
+            ),
+          },
         ]}
       />
-      <section className="flex flex-col gap-1.5">
-        <h3 className="text-[12px] font-semibold text-fg-muted">Summary</h3>
-        <p className="text-[13px] text-fg-secondary">{summary ?? "No summary yet."}</p>
+      <section className="flex flex-col gap-2">
+        <h3 className="text-[14px] font-medium">Summary</h3>
+        <p className="text-[13px] text-fg">
+          {summary ?? <span className="text-fg-muted">No summary yet.</span>}
+        </p>
       </section>
-      <section className="flex flex-col gap-1.5" aria-label="Files">
-        <h3 className="text-[12px] font-semibold text-fg-muted">Files</h3>
+      <section className="flex flex-col gap-2" aria-label="Files">
+        <h3 className="text-[14px] font-medium">Files</h3>
         <SessionArtifacts instance={instance} sessionId={session.session_id} />
       </section>
-      <section className="flex flex-col gap-1.5">
-        <h3 className="text-[12px] font-semibold text-fg-muted">session_state</h3>
-        <JsonView value={session.session_state ?? {}} label="session_state" />
+      <section className="flex flex-col gap-2">
+        <h3 className="text-[14px] font-medium">Session state</h3>
+        <JsonView value={session.session_state ?? {}} label="Session state" />
       </section>
-      <section className="grid grid-cols-3 gap-2" aria-label="Tokens">
-        {[
-          ["Input", input],
-          ["Output", output],
-          ["Total", total],
-        ].map(([label, value]) => (
-          <div
-            key={String(label)}
-            className="flex flex-col rounded-tile border border-border bg-surface px-2.5 py-2"
-          >
-            <span className="text-[11.5px] text-fg-muted">{label}</span>
-            <span className="text-[14px] font-semibold tabular-nums">
-              {formatCount(value as number | undefined)}
-            </span>
-          </div>
-        ))}
-      </section>
-      <footer className="mt-auto flex gap-2">
+      <footer className="mt-auto flex flex-wrap gap-2">
         <PermissionGate scope="sessions:write" instance={instance}>
           <Button
-            size="30"
+            size="32"
             variant="outline"
             onClick={() => {
               setName(session.session_name);
               setRenaming(true);
             }}
           >
-            Rename
+            Rename session
           </Button>
         </PermissionGate>
         <PermissionGate scope="sessions:delete" instance={instance}>
           <Button
-            size="30"
-            variant="destructive-outline"
+            size="32"
+            variant="outline"
+            className="text-danger hover:bg-danger/10"
             onClick={() => {
               setDeleting(true);
             }}

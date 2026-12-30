@@ -163,9 +163,14 @@ const DEFAULT_NAMES: Record<NodeType, string> = {
   Router: "Router",
 };
 
-/** A node as the palette adds it; a Step with an executor is named after it. */
-export function newNode(type: NodeType, taken: Set<string>, executor?: Executor): WorkflowNode {
-  const base = executor ? executor.id : DEFAULT_NAMES[type];
+/** A node as the palette adds it; a Step with an executor is named after it, unless it's given a name. */
+export function newNode(
+  type: NodeType,
+  taken: Set<string>,
+  executor?: Executor,
+  named?: string,
+): WorkflowNode {
+  const base = named ?? (executor ? executor.id : DEFAULT_NAMES[type]);
   const name = uniqueName(taken, base);
   switch (type) {
     case "Step":

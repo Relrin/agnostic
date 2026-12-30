@@ -16,8 +16,10 @@ import {
 } from "@agnostic/core";
 import {
   ApiHint,
+  Badge,
   Button,
   Callout,
+  DetailAside,
   Dialog,
   DialogClose,
   DialogContent,
@@ -30,11 +32,9 @@ import {
   Input,
   KeyValueList,
   LoadingRows,
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
+  NativeSelect,
+  PageActions,
+  PageIntro,
   Skeleton,
   Textarea,
   cn,
@@ -42,7 +42,7 @@ import {
 } from "@agnostic/ui";
 import { skipToken, useMutation, useQuery } from "@tanstack/react-query";
 import { Link, useNavigate, useParams, useSearch } from "@tanstack/react-router";
-import { Eye, Plus, Search, Sparkles, X } from "lucide-react";
+import { ChevronRight, Plus, Search, Sparkles, X } from "lucide-react";
 import { useDeferredValue, useMemo, useState } from "react";
 
 import {
@@ -57,6 +57,7 @@ import {
   type Memory,
   type MemoryDraft,
 } from "./memory-api";
+import { mergeSummary, planMerges } from "./merge-groups";
 
 type Filters = {
   user?: string | undefined;
@@ -96,15 +97,54 @@ export function MemoryPage() {
     row.user_id.toLowerCase().includes(userQuery.trim().toLowerCase()),
   );
   const user = filters.user ?? users.data?.data[0]?.user_id;
+  const selectedDb = db ?? databases[0] ?? "";
 
   return (
     <div className="flex h-full min-h-0 flex-wrap">
+      <PageActions>
+        <label htmlFor="memory-database" className="text-[13px] text-fg-muted">
+          Database
+        </label>
+        {/* Always shown, so it's clear which memory database the page reads even when there is only one. */}
+        <NativeSelect
+          id="memory-database"
+          className="w-48 font-mono"
+          value={selectedDb}
+          disabled={databases.length < 2}
+          onChange={(event) => {
+            go({ db: event.target.value, memory: undefined, topic: undefined });
+          }}
+        >
+          {databases.length === 0 ? (
+            <option value="">Default</option>
+          ) : (
+            databases.map((item) => (
+              <option key={item} value={item}>
+                {item}
+              </option>
+            ))
+          )}
+        </NativeSelect>
+        <PermissionGate scope="memories:write" instance={instanceRef}>
+          <Button
+            variant="outline"
+            size="32"
+            disabled={!user}
+            onClick={() => {
+              go({ memory: NEW });
+            }}
+          >
+            <Plus aria-hidden />
+            Add memory
+          </Button>
+        </PermissionGate>
+      </PageActions>
       <nav
         aria-label="Users with memories"
-        className="flex max-h-full min-w-0 flex-[1_1_220px] flex-col gap-3 overflow-y-auto border-r border-border-subtle px-4 pt-5 pb-6 lg:max-w-[260px]"
+        className="flex max-h-full min-w-0 flex-[1_1_220px] flex-col gap-2 overflow-y-auto border-r border-border-subtle px-3 py-6 lg:max-w-[260px]"
       >
-        <div className="flex items-baseline justify-between gap-2">
-          <h2 className="text-[13.5px] font-semibold">Users</h2>
+        <div className="flex items-baseline justify-between gap-2 px-2">
+          <h2 className="text-[14px] font-medium">Users</h2>
           <span className="text-[12px] text-fg-muted">
             {users.data ? `${formatCount(users.data.meta.total_count)} with memories` : ""}
           </span>
@@ -114,8 +154,8 @@ export function MemoryPage() {
         </label>
         <Input
           id="memory-user-search"
-          mono
-          placeholder="Find user_id"
+          type="search"
+          placeholder="Find a user"
           className="h-8"
           value={userQuery}
           onChange={(event) => {
@@ -127,7 +167,9 @@ export function MemoryPage() {
         ) : users.error ? (
           <ErrorState {...describeError(users.error)} onRetry={() => void users.refetch()} />
         ) : userRows.length === 0 ? (
-          <p className="text-[12.5px] text-fg-muted">{userQuery ? "No user matches." : "No memories yet."}</p>
+          <p className="px-2 text-[13px] text-fg-muted">
+            {userQuery ? "No user matches." : "No memories yet."}
+          </p>
         ) : (
           <ul className="flex flex-col gap-0.5">
             {userRows.map((row) => {
@@ -137,18 +179,20 @@ export function MemoryPage() {
                   <button
                     type="button"
                     aria-current={active ? "true" : undefined}
+                    title={`${formatCount(row.total_memories)} memories · updated ${formatRelative(row.last_memory_updated_at)}`}
                     onClick={() => {
                       go({ user: row.user_id, memory: undefined, topic: undefined });
                     }}
                     className={cn(
-                      "flex w-full cursor-pointer flex-col items-start gap-0.5 rounded-control px-2.5 py-1.5 text-left hover:bg-surface-hover",
-                      active && "bg-segment-active",
+                      "flex w-full cursor-pointer items-center gap-2 rounded-control p-2 text-left hover:bg-surface-hover",
+                      active && "bg-track",
                     )}
                   >
-                    <span className="w-full truncate font-mono text-[12.5px] text-fg">{row.user_id}</span>
-                    <span className="text-[11.5px] text-fg-muted">
-                      {formatCount(row.total_memories)} memories ·{" "}
-                      {formatRelative(row.last_memory_updated_at)}
+                    <span className="min-w-0 flex-1 truncate font-mono text-[13px] text-fg">
+                      {row.user_id}
+                    </span>
+                    <span className="text-[12px] text-fg-muted tabular-nums">
+                      {formatCount(row.total_memories)}
                     </span>
                   </button>
                 </li>
@@ -164,7 +208,6 @@ export function MemoryPage() {
           instance={instanceRef}
           user={user}
           db={db}
-          databases={databases}
           filters={filters}
           total={users.data?.data.find((row) => row.user_id === user)?.total_memories}
           go={go}
@@ -186,7 +229,6 @@ function UserMemories({
   instance,
   user,
   db,
-  databases,
   filters,
   total,
   go,
@@ -194,7 +236,6 @@ function UserMemories({
   instance: string;
   user: string;
   db: string | undefined;
-  databases: string[];
   filters: Filters;
   total: number | undefined;
   go: (next: Partial<Filters>) => void;
@@ -246,42 +287,29 @@ function UserMemories({
   });
 
   const rows = memories.data?.data ?? [];
+  // The first memory is open by default, so the editor beside the list is never empty.
   const selected =
-    filters.memory === NEW ? undefined : (rows.find((row) => row.memory_id === filters.memory) ?? undefined);
+    filters.memory === NEW
+      ? undefined
+      : (rows.find((row) => row.memory_id === filters.memory) ?? (filters.memory ? undefined : rows[0]));
   const editing = filters.memory === NEW || selected !== undefined;
   const writtenBy = authors(loaded);
   const count = total ?? all.data?.meta.total_count ?? loaded.length;
 
   return (
     <>
-      <section className="flex min-w-0 flex-[3_1_440px] flex-col gap-4 overflow-y-auto px-6 pt-5 pb-8">
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div className="flex min-w-0 flex-col gap-1">
-            <h1 className="truncate font-mono text-[20px] font-semibold">{user}</h1>
-            <p className="text-[13px] text-fg-secondary">
-              {formatCount(count)} memories{writtenBy ? ` · written by ${writtenBy}` : ""}
-            </p>
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            {databases.length > 1 && (
-              <Select
-                value={db ?? databases[0] ?? ""}
-                onValueChange={(value) => {
-                  go({ db: value, memory: undefined, topic: undefined });
-                }}
-              >
-                <SelectTrigger aria-label="Database" className="h-8 w-56 font-mono text-[12px]">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {databases.map((item) => (
-                    <SelectItem key={item} value={item}>
-                      {item}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            )}
+      <section
+        aria-labelledby="memory-user-heading"
+        className="flex min-w-0 flex-[3_1_440px] flex-col gap-4 overflow-y-auto p-6"
+      >
+        <PageIntro
+          title={
+            <span id="memory-user-heading" className="font-mono">
+              {user}
+            </span>
+          }
+          meta={`${formatCount(count)} memories${writtenBy ? ` · written by ${writtenBy}` : ""}`}
+          actions={
             <PermissionGate scope="memories:write" instance={instance}>
               <ApiHint call="POST /optimize-memories" scope="memories:write">
                 <Button
@@ -296,19 +324,9 @@ function UserMemories({
                   {optimize.isPending && !preview ? "Optimizing…" : "Optimize memories"}
                 </Button>
               </ApiHint>
-              <Button
-                variant="primary"
-                size="32"
-                onClick={() => {
-                  go({ memory: NEW });
-                }}
-              >
-                <Plus aria-hidden />
-                Add memory
-              </Button>
             </PermissionGate>
-          </div>
-        </div>
+          }
+        />
 
         {preview && (
           <OptimizationPreview
@@ -327,7 +345,7 @@ function UserMemories({
         )}
 
         <div className="flex flex-wrap items-center gap-2">
-          <div className="relative w-full max-w-[260px]">
+          <div className="relative w-full max-w-[260px] flex-[1_1_200px]">
             <Search
               className="pointer-events-none absolute top-2 left-2.5 size-4 text-fg-muted"
               aria-hidden
@@ -337,6 +355,7 @@ function UserMemories({
             </label>
             <Input
               id="memory-search"
+              type="search"
               placeholder="Search memories"
               className="h-8 pl-8"
               value={text}
@@ -345,7 +364,7 @@ function UserMemories({
               }}
             />
           </div>
-          <div role="group" aria-label="Filter by topic" className="flex flex-wrap items-center gap-1.5">
+          <div role="group" aria-label="Filter by topic" className="flex flex-wrap items-center gap-2">
             <TopicPill
               label="All"
               count={loaded.length}
@@ -375,14 +394,14 @@ function UserMemories({
         ) : rows.length === 0 ? (
           <EmptyState title={deferred || filters.topic ? "No memories match" : "No memories for this user"} />
         ) : (
-          <>
-            <ul aria-label="Memories" className="flex flex-col gap-2">
+          <div className="flex flex-col gap-2">
+            <ul aria-label="Memories" className="flex flex-col border-t border-border-subtle">
               {rows.map((memory) => (
-                <li key={memory.memory_id}>
-                  <MemoryCard
+                <li key={memory.memory_id} className="border-b border-border-subtle">
+                  <MemoryRow
                     memory={memory}
                     duplicateOf={flagged.get(memory.memory_id)?.duplicate_of}
-                    selected={memory.memory_id === filters.memory}
+                    selected={memory.memory_id === selected?.memory_id}
                     onSelect={() => {
                       go({ memory: memory.memory_id });
                     }}
@@ -396,13 +415,13 @@ function UserMemories({
                 ? ` · duplicates checked on the newest ${formatCount(duplicates.data.scanned)}`
                 : ""}
             </p>
-          </>
+          </div>
         )}
       </section>
 
       {editing && (
         <MemoryEditor
-          key={filters.memory}
+          key={selected?.memory_id ?? NEW}
           instance={instance}
           user={user}
           db={db}
@@ -437,19 +456,19 @@ function TopicPill({
       aria-pressed={active}
       onClick={onClick}
       className={cn(
-        "inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-full border px-2.5 text-[12.5px]",
+        "inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-control border px-3 text-[12px]",
         active
-          ? "border-border-strong bg-segment-active text-fg-active"
-          : "border-border text-fg-secondary hover:text-fg",
+          ? "border-border-strong bg-track text-accent"
+          : "border-border-subtle text-fg-secondary hover:text-fg",
       )}
     >
       {label}
-      <span className="font-mono text-[11px] text-fg-muted">{count}</span>
+      <span className="text-fg-muted tabular-nums">{count}</span>
     </button>
   );
 }
 
-function MemoryCard({
+function MemoryRow({
   memory,
   duplicateOf,
   selected,
@@ -460,41 +479,30 @@ function MemoryCard({
   selected: boolean;
   onSelect: () => void;
 }) {
-  const author = memory.agent_id ?? memory.team_id;
+  const topics = memory.topics ?? [];
   return (
     <button
       type="button"
       aria-pressed={selected}
       onClick={onSelect}
       className={cn(
-        "flex w-full cursor-pointer flex-col gap-2 rounded-card border px-3.5 py-3 text-left",
-        selected ? "border-accent bg-surface-raised" : "border-border bg-surface hover:border-border-strong",
+        "flex w-full cursor-pointer items-center gap-3 p-3 text-left hover:bg-surface-hover",
+        selected && "bg-track",
       )}
     >
-      <span className="text-[13.5px] text-fg">{memory.memory}</span>
-      <span className="flex flex-wrap items-center gap-1.5">
-        {(memory.topics ?? []).map((topic) => (
-          <span
-            key={topic}
-            className="rounded-badge border border-border px-1.5 py-0.5 font-mono text-[11px] text-fg-secondary"
-          >
-            {topic}
-          </span>
-        ))}
-        {duplicateOf && (
-          <span
-            title={`Says the same as ${duplicateOf}`}
-            className="rounded-badge border border-warning/40 px-1.5 py-0.5 font-mono text-[11px] text-warning"
-          >
-            likely duplicate
-          </span>
-        )}
-        <span className="ml-auto flex items-center gap-1.5 text-[12px] text-fg-muted">
-          {author && <span aria-hidden className="size-1.5 rounded-[2px] bg-[#7DA6FF]" />}
-          {author ? `${author} · ` : "Added directly · "}
-          {formatRelative(memory.updated_at)}
+      <span className="flex min-w-0 flex-1 flex-col gap-1">
+        <span className="text-[14px] text-fg">{memory.memory}</span>
+        <span className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[12px] text-fg-muted">
+          {duplicateOf && (
+            <Badge tone="warning" title={`Says the same as ${duplicateOf}`}>
+              Likely duplicate
+            </Badge>
+          )}
+          {topics.length > 0 && <span>{topics.join(", ")}</span>}
+          <span>{formatRelative(memory.updated_at)}</span>
         </span>
       </span>
+      <ChevronRight className="size-4 shrink-0 text-fg-muted" aria-hidden />
     </button>
   );
 }
@@ -516,14 +524,18 @@ function OptimizationPreview({
   onApply: () => void;
   onDismiss: () => void;
 }) {
+  const plan = planMerges(
+    before.map((memory) => memory.memory),
+    preview.memories.map((memory) => memory.memory),
+  );
   return (
     <section
       aria-label="Optimization preview"
-      className="flex flex-col gap-3 rounded-panel border border-accent/35 bg-accent/4 p-4"
+      className="flex flex-col gap-4 rounded-panel border border-border-strong bg-surface p-4"
     >
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="flex flex-col gap-1">
-          <h2 className="text-[14px] font-semibold">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex min-w-0 flex-col gap-0.5">
+          <h2 className="text-[14px] font-medium">
             Preview: {preview.memories_before} → {preview.memories_after} memories
           </h2>
           <GeneratedText
@@ -543,47 +555,68 @@ function OptimizationPreview({
               },
             }}
           >
-            <p className="text-[12.5px] text-fg-secondary">
-              Strategy: summarize · {formatCount(preview.tokens_saved)} tokens saved (
-              {preview.reduction_percentage.toFixed(0)}%) · nothing changes until you apply. Applying runs the
-              optimization again, so the saved wording can differ slightly from this preview.
+            <p className="text-[13px] text-fg-secondary">
+              {mergeSummary(plan)}{" "}
+              <span className="text-fg-muted">
+                Saves {formatCount(preview.tokens_saved)} tokens ({preview.reduction_percentage.toFixed(0)}%).
+                Applying runs the optimization again, so the wording can differ slightly.
+              </span>
             </p>
           </GeneratedText>
         </div>
         <div className="flex gap-2">
-          <Button variant="outline" size="30" onClick={onDismiss}>
+          <Button variant="outline" size="32" onClick={onDismiss}>
             Dismiss
           </Button>
-          <Button variant="primary" size="30" disabled={applying} onClick={onApply}>
-            {applying ? "Applying…" : "Apply"}
+          <Button variant="subtle" size="32" disabled={applying} onClick={onApply}>
+            {applying ? "Applying…" : "Apply merges"}
           </Button>
         </div>
       </div>
-      <div className="grid grid-cols-[repeat(auto-fit,minmax(240px,1fr))] gap-3">
-        <div className="flex flex-col gap-1.5 rounded-tile border border-border bg-surface p-3">
-          <span className="font-mono text-[11px] text-fg-muted uppercase">Before · {before.length}</span>
-          <ul className="flex flex-col gap-1 text-[12.5px] text-fg-secondary">
-            {before.map((memory) => (
-              <li key={memory.memory_id} className="line-through decoration-fg-faint">
-                <span className="sr-only">(removed) </span>
-                {memory.memory}
-              </li>
-            ))}
-          </ul>
+      <div role="table" aria-label="Merges" className="flex flex-col gap-2">
+        <div role="row" className="grid grid-cols-2 gap-6 text-[12px] font-medium text-fg-muted">
+          <span role="columnheader">Before</span>
+          <span role="columnheader">After</span>
         </div>
-        <div className="flex flex-col gap-1.5 rounded-tile border border-accent/30 bg-surface p-3">
-          <span className="font-mono text-[11px] text-accent uppercase">
-            After · {preview.memories_after}
-          </span>
-          <ul className="flex flex-col gap-1 text-[12.5px] text-fg">
-            {preview.memories.map((memory, index) => (
-              <li key={memory.memory_id || index}>
-                <span className="sr-only">(added) </span>
-                {memory.memory}
-              </li>
-            ))}
-          </ul>
-        </div>
+        {plan.groups.map((group) => (
+          <div
+            key={group.after}
+            role="row"
+            className="grid grid-cols-2 gap-6 border-t border-border-subtle pt-2 text-[13px]"
+          >
+            <span role="cell" className="flex flex-col gap-1">
+              {group.before.length === 0 ? (
+                <span className="text-fg-muted">New</span>
+              ) : (
+                group.before.map((text) => (
+                  <span key={text} className="text-fg-secondary line-through decoration-fg-muted">
+                    <span className="sr-only">Removed: </span>
+                    {text}
+                  </span>
+                ))
+              )}
+            </span>
+            <span role="cell" className="text-fg">
+              <span className="sr-only">Becomes: </span>
+              {group.after}
+            </span>
+          </div>
+        ))}
+        {plan.dropped.length > 0 && (
+          <div role="row" className="grid grid-cols-2 gap-6 border-t border-border-subtle pt-2 text-[13px]">
+            <span role="cell" className="flex flex-col gap-1">
+              {plan.dropped.map((text) => (
+                <span key={text} className="text-fg-secondary line-through decoration-fg-muted">
+                  <span className="sr-only">Removed: </span>
+                  {text}
+                </span>
+              ))}
+            </span>
+            <span role="cell" className="text-fg-muted">
+              Not kept
+            </span>
+          </div>
+        )}
       </div>
     </section>
   );
@@ -609,10 +642,8 @@ function MemoryEditor({
   const instances = useInstances();
   const info = findInstance(instances.data, instance);
   const canWrite = useCan("memories:write", instance).allowed === true;
-  const [draft, setDraft] = useState<MemoryDraft>({
-    memory: memory?.memory ?? "",
-    topics: memory?.topics ?? [],
-  });
+  const stored: MemoryDraft = { memory: memory?.memory ?? "", topics: memory?.topics ?? [] };
+  const [draft, setDraft] = useState<MemoryDraft>(stored);
   const [topic, setTopic] = useState<string | undefined>(undefined);
   const sourceOptions = contextMemorySourceOptions({
     path: { instance, memory_id: memory?.memory_id ?? "" },
@@ -622,9 +653,15 @@ function MemoryEditor({
     ...sourceOptions,
     queryFn: memory ? (sourceOptions.queryFn ?? skipToken) : skipToken,
   });
-  const dirty =
-    draft.memory !== (memory?.memory ?? "") || draft.topics.join("\n") !== (memory?.topics ?? []).join("\n");
+  const dirty = draft.memory !== stored.memory || draft.topics.join("\n") !== stored.topics.join("\n");
   const saving = actions.create.isPending || actions.update.isPending;
+
+  const addTopic = (value: string) => {
+    const trimmed = value.trim();
+    if (trimmed && !draft.topics.includes(trimmed))
+      setDraft({ ...draft, topics: [...draft.topics, trimmed] });
+    setTopic(undefined);
+  };
 
   const save = () => {
     const body = { ...draft, memory: draft.memory.trim() };
@@ -651,18 +688,57 @@ function MemoryEditor({
   };
 
   return (
-    <aside
-      aria-label="Edit memory"
-      className="flex min-w-0 flex-[1_1_320px] flex-col border-l border-border-subtle bg-rail lg:max-w-[380px]"
+    <DetailAside
+      label={memory ? "Edit memory" : "New memory"}
+      className="lg:max-w-[400px] lg:flex-[1_1_360px]"
+      header={
+        <div className="flex items-center justify-between gap-2">
+          <h2 className="text-[16px] font-medium">{memory ? "Edit memory" : "New memory"}</h2>
+          <code className="truncate font-mono text-[12px] text-fg-muted">{memory?.memory_id ?? user}</code>
+        </div>
+      }
+      footer={
+        <>
+          {memory ? (
+            <PermissionGate scope="memories:delete" instance={instance}>
+              <DeleteMemory memory={memory} actions={actions} onDeleted={onClose} />
+            </PermissionGate>
+          ) : (
+            <span />
+          )}
+          <div className="flex gap-2">
+            {/* An existing memory stays open; Cancel only drops the unsaved edits. */}
+            <Button
+              variant="outline"
+              size="32"
+              disabled={memory !== undefined && !dirty}
+              onClick={() => {
+                if (memory) {
+                  setDraft(stored);
+                  setTopic(undefined);
+                } else onClose();
+              }}
+            >
+              Cancel
+            </Button>
+            {canWrite && (
+              <Button
+                variant="primary"
+                size="32"
+                disabled={!dirty || !draft.memory.trim() || saving}
+                onClick={save}
+              >
+                {saving ? "Saving…" : "Save memory"}
+              </Button>
+            )}
+          </div>
+        </>
+      }
     >
-      <header className="flex items-baseline justify-between gap-2 border-b border-border-subtle px-5 py-4">
-        <h2 className="text-[14px] font-semibold">{memory ? "Memory" : "New memory"}</h2>
-        <span className="truncate font-mono text-[11.5px] text-fg-muted">{memory?.memory_id ?? user}</span>
-      </header>
-      <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-5 py-4">
-        <div className="flex flex-col gap-1.5">
-          <label htmlFor="memory-text" className="text-[13px] font-medium text-fg-secondary">
-            Memory
+      <div className="flex flex-col gap-4">
+        <div className="flex flex-col gap-2">
+          <label htmlFor="memory-text" className="text-[12px] text-fg-secondary">
+            Text
           </label>
           <Textarea
             id="memory-text"
@@ -675,12 +751,12 @@ function MemoryEditor({
             }}
           />
         </div>
-        <div className="flex flex-col gap-1.5">
+        <div className="flex flex-col gap-2">
           <div className="flex items-center justify-between">
-            <span className="text-[13px] font-medium text-fg-secondary">Topics</span>
+            <span className="text-[12px] text-fg-secondary">Topics</span>
             {canWrite && topic === undefined && (
               <Button
-                variant="link"
+                variant="ghost"
                 size="28"
                 onClick={() => {
                   setTopic("");
@@ -690,18 +766,18 @@ function MemoryEditor({
               </Button>
             )}
           </div>
-          <div className="flex flex-wrap items-center gap-1.5">
+          <div className="flex flex-wrap items-center gap-2">
             {draft.topics.map((item) => (
               <span
                 key={item}
-                className="inline-flex h-[26px] items-center gap-1 rounded-control border border-border px-2 font-mono text-[11.5px]"
+                className="inline-flex h-7 items-center gap-1 rounded-control border border-border-strong pr-1 pl-2 text-[12px]"
               >
                 {item}
                 {canWrite && (
                   <button
                     type="button"
                     aria-label={`Remove topic ${item}`}
-                    className="cursor-pointer text-fg-muted hover:text-fg"
+                    className="grid size-5 cursor-pointer place-items-center rounded-[4px] text-fg-muted hover:bg-surface-hover hover:text-fg"
                     onClick={() => {
                       setDraft({ ...draft, topics: draft.topics.filter((value) => value !== item) });
                     }}
@@ -714,9 +790,12 @@ function MemoryEditor({
             {topic !== undefined && (
               <Input
                 aria-label="New topic"
-                mono
-                className="h-[26px] w-32 text-[11.5px]"
+                className="h-7 w-32 text-[12px]"
                 value={topic}
+                // The person just pressed "Add topic", so typing should land here.
+                ref={(node) => {
+                  node?.focus();
+                }}
                 onChange={(event) => {
                   setTopic(event.target.value);
                 }}
@@ -724,16 +803,10 @@ function MemoryEditor({
                   if (event.key === "Escape") setTopic(undefined);
                   if (event.key !== "Enter") return;
                   event.preventDefault();
-                  const value = topic.trim();
-                  if (value && !draft.topics.includes(value))
-                    setDraft({ ...draft, topics: [...draft.topics, value] });
-                  setTopic(undefined);
+                  addTopic(topic);
                 }}
                 onBlur={() => {
-                  const value = topic.trim();
-                  if (value && !draft.topics.includes(value))
-                    setDraft({ ...draft, topics: [...draft.topics, value] });
-                  setTopic(undefined);
+                  addTopic(topic);
                 }}
               />
             )}
@@ -744,22 +817,22 @@ function MemoryEditor({
         </div>
 
         {memory && (
-          <div className="flex flex-col gap-1.5">
-            <span className="text-[13px] font-medium text-fg-secondary">Generated from this input</span>
+          <div className="flex flex-col gap-2">
+            <span className="text-[12px] text-fg-secondary">Generated from this input</span>
             {source.isPending ? (
               <Skeleton className="h-12 w-full" />
             ) : source.data?.input ? (
               <>
-                <blockquote className="rounded-tile border-l-2 border-border-strong bg-surface px-3 py-2 text-[13px] text-fg">
+                <blockquote className="rounded-control bg-surface px-3 py-2 text-[13px] text-fg">
                   {source.data.input}
                 </blockquote>
-                <span className="text-[11.5px] text-fg-muted">
+                <span className="text-[12px] text-fg-muted">
                   Best effort: the run of {source.data.agent_id ?? source.data.team_id} for {user} just before
                   this memory was written.
                 </span>
               </>
             ) : (
-              <p className="text-[12.5px] text-fg-muted">
+              <p className="text-[13px] text-fg-muted">
                 {source.data?.reason ?? (source.error ? describeError(source.error).reason : "Unknown")}
               </p>
             )}
@@ -782,7 +855,6 @@ function MemoryEditor({
                 value: source.data?.session_id ? (
                   <Link
                     to={`/i/${encodeURIComponent(instance)}/sessions/${encodeURIComponent(source.data.session_id)}`}
-                    className="text-info hover:text-info-hover"
                   >
                     {source.data.session_id}
                   </Link>
@@ -795,48 +867,20 @@ function MemoryEditor({
           />
         )}
 
-        <div className="flex gap-2 rounded-tile border border-border px-3 py-2.5 text-[12.5px] text-fg-secondary">
-          <Eye className="mt-0.5 size-3.5 shrink-0 text-fg-muted" aria-hidden />
-          <p>
-            <strong className="text-fg">Who can see this:</strong>{" "}
-            {info?.user_isolation
-              ? `user isolation is on, so only runs for ${user} load it into context.`
-              : "user isolation is off, so any run that passes this user_id loads it into context."}{" "}
-            Here, anyone with <code className="font-mono">memories:read</code> on{" "}
-            {info?.display_name ?? instance} can view it.
-          </p>
-        </div>
+        <p className="text-[13px] text-fg-secondary">
+          {info?.user_isolation
+            ? `Only runs for ${user} load this memory into context.`
+            : "User isolation is off, so any run that passes this user ID loads it into context."}{" "}
+          Anyone with <code className="font-mono text-[12px]">memories:read</code> on{" "}
+          {info?.display_name ?? instance} can view it here.
+        </p>
         {(actions.update.isError || actions.create.isError) && (
           <Callout tone="danger">
             {describeError(actions.update.error ?? actions.create.error).reason}
           </Callout>
         )}
       </div>
-      <footer className="flex items-center justify-between gap-2 border-t border-border-subtle px-5 py-3">
-        {memory ? (
-          <PermissionGate scope="memories:delete" instance={instance}>
-            <DeleteMemory memory={memory} actions={actions} onDeleted={onClose} />
-          </PermissionGate>
-        ) : (
-          <span />
-        )}
-        <div className="flex gap-2">
-          <Button variant="outline" size="30" onClick={onClose}>
-            Cancel
-          </Button>
-          {canWrite && (
-            <Button
-              variant="primary"
-              size="30"
-              disabled={!dirty || !draft.memory.trim() || saving}
-              onClick={save}
-            >
-              {saving ? "Saving…" : "Save"}
-            </Button>
-          )}
-        </div>
-      </footer>
-    </aside>
+    </DetailAside>
   );
 }
 
@@ -854,12 +898,12 @@ function DeleteMemory({
     <Dialog open={open} onOpenChange={setOpen}>
       <Button
         variant="destructive-text"
-        size="30"
+        size="32"
         onClick={() => {
           setOpen(true);
         }}
       >
-        Delete
+        Delete memory
       </Button>
       <DialogContent>
         <DialogHeader>

@@ -1,23 +1,25 @@
 // Run widgets: EntitySquare, ToolCallChip, RunBlock, UserBubble, ApprovalCard, StepTimeline, StepHitlForm,
 // RunTimelineSeparator, RunCard. Presentational: pages map RunState to these props.
 import {
-  Check,
   ChevronDown,
   ChevronRight,
   CircleDashed,
   LoaderCircle,
   Pause,
   Repeat,
+  ShieldAlert,
   Split,
-  TriangleAlert,
   Wrench,
   X,
 } from "lucide-react";
 import { useId, useState, type ReactNode } from "react";
 
 import { cn } from "../lib/cn";
+import { approveLabel } from "../lib/tool-verbs";
 import { StatusPill } from "../primitives/badge";
+import { NativeSelect } from "../primitives/form";
 import { Button } from "../primitives/button";
+import { InfoTip } from "../primitives/info-tip";
 import { Input } from "../primitives/input";
 
 export type EntityKind = "agent" | "team" | "workflow";
@@ -51,36 +53,35 @@ export function ToolCallChip({
 }) {
   const icon =
     status === "running" ? (
-      <LoaderCircle className="size-3 animate-spin" aria-hidden />
-    ) : status === "done" ? (
-      <Check className="size-3 text-accent" aria-hidden />
+      <LoaderCircle className="size-3 shrink-0 animate-spin" aria-hidden />
     ) : status === "error" ? (
-      <X className="size-3 text-danger" aria-hidden />
-    ) : (
-      <Pause className="size-3 text-warning" aria-hidden />
-    );
+      <X className="size-3 shrink-0" aria-hidden />
+    ) : undefined;
   const suffix =
     status === "paused"
-      ? "paused"
+      ? "Paused"
       : status === "awaiting"
-        ? "awaiting approval"
+        ? "Awaiting approval"
         : status === "error"
-          ? "failed"
+          ? "Failed"
           : duration;
   return (
     <span
       className={cn(
-        "inline-flex h-6 items-center gap-1.5 rounded-control border px-2 font-mono text-[11.5px]",
+        "inline-flex h-7 max-w-full items-center gap-1.5 rounded-button border px-2 text-[12px] leading-4",
         status === "paused" || status === "awaiting"
-          ? "border-warning/40 bg-warning-pill-bg text-warning-pill-fg"
+          ? "border-warning/45 text-warning"
           : status === "error"
-            ? "border-danger/40 text-danger"
-            : "border-border-strong text-fg-secondary",
+            ? "border-danger/45 text-danger"
+            : "border-border-subtle text-fg-secondary",
       )}
     >
       {icon}
-      {name}
-      {suffix && <span className="text-fg-muted">{suffix}</span>}
+      {/* Name and time share one line box, so they sit on the same baseline whatever the icon does. */}
+      <span className="min-w-0 truncate">
+        <code className="font-mono">{name}</code>
+        {suffix && <span className="ml-2 text-fg-muted">{suffix}</span>}
+      </span>
     </span>
   );
 }
@@ -125,7 +126,7 @@ export function RunBlock({
     <article aria-label={label} aria-busy={streaming} className="flex flex-col gap-2.5">
       <header className="flex flex-wrap items-center gap-2 text-[13px]">
         <EntitySquare kind={kind} />
-        <span className="font-semibold">{name}</span>
+        <span className="font-medium">{name}</span>
         {version && <span className="font-mono text-[12px] text-fg-muted">{version}</span>}
         {worked && (
           <>
@@ -162,13 +163,14 @@ export function ApprovalCard({
   busy = false,
   canDecide,
   cannotDecideReason,
-  footer,
+  info,
+  infoLabel = "Why you can approve this",
   outcome,
   rejectNeedsNote = false,
 }: {
   toolName: string;
   args: Record<string, unknown>;
-  /** "requested 2 min ago". */
+  /** "Requested 2 min ago". */
   requested?: string | undefined;
   onApprove: (editedArgs: Record<string, unknown> | undefined) => void;
   /** With ``rejectNeedsNote`` the first click asks for the note the requester will see. */
@@ -177,8 +179,10 @@ export function ApprovalCard({
   busy?: boolean;
   canDecide: boolean;
   cannotDecideReason?: string | undefined;
-  /** "Shown because you hold approvals:write on prod-agentos". */
-  footer?: ReactNode;
+  /** Why this person is asked ("You can approve because you hold approvals:write on prod-agentos"), behind an (i). */
+  info?: ReactNode;
+  /** Accessible name of the (i) button. */
+  infoLabel?: string;
   /** After a decision: "Approved by you · run continuing". */
   outcome?: ReactNode;
 }) {
@@ -211,18 +215,26 @@ export function ApprovalCard({
   return (
     <section
       aria-label={`Approval required for ${toolName}`}
-      className="flex flex-col gap-3 rounded-tile border border-warning/40 bg-warning/5 px-4 py-3.5"
+      className="flex flex-col gap-3 rounded-card border border-warning/45 bg-warning/5 p-4"
     >
-      <header className="flex flex-wrap items-center gap-2 text-[13px]">
-        <TriangleAlert className="size-4 text-warning" aria-hidden />
-        <span className="font-semibold">Approval required</span>
-        <code className="rounded-type bg-surface-hover px-1 font-mono text-[12px]">{toolName}</code>
-        {requested && <span className="text-[12px] text-fg-muted">blocking · {requested}</span>}
+      {/* Baseline-aligned so a long tool name wraps with the title; the icon and (i) centre on the first line. */}
+      <header className="flex flex-wrap items-baseline gap-2 text-[14px]">
+        <ShieldAlert className="size-4 shrink-0 self-center text-warning" strokeWidth={1.5} aria-hidden />
+        <span className="min-w-0 leading-5 font-medium break-words">
+          Approval required
+          <code className="ml-2 font-mono text-[13px] font-normal break-all text-warning">{toolName}</code>
+        </span>
+        {info && (
+          <InfoTip label={infoLabel} className="self-center">
+            {info}
+          </InfoTip>
+        )}
+        {requested && <span className="ml-auto text-[12px] text-fg-muted">{requested}</span>}
       </header>
       {editing ? (
         <div className="flex flex-col gap-1">
           <label htmlFor={editorId} className="text-[12px] text-fg-muted">
-            tool_args (JSON)
+            Tool arguments (JSON)
           </label>
           <textarea
             id={editorId}
@@ -232,14 +244,14 @@ export function ApprovalCard({
             onChange={(event) => {
               setDraft(event.target.value);
             }}
-            className="min-h-32 rounded-control border border-border-input bg-inset px-3 py-2 font-mono text-[12px] text-fg focus-visible:outline-2 focus-visible:outline-accent"
+            className="min-h-32 rounded-control border border-border-input bg-inset px-3 py-3 font-mono text-[13px] leading-relaxed text-fg focus-visible:outline-2 focus-visible:outline-accent"
           />
           {error && <p className="text-[12px] text-danger">{error}</p>}
         </div>
       ) : (
         <pre
-          aria-label="tool_args"
-          className="overflow-x-auto rounded-control border border-border bg-inset px-3 py-2 font-mono text-[12px] text-fg"
+          aria-label="Tool arguments"
+          className="overflow-x-auto rounded-control bg-inset px-3 py-3 font-mono text-[13px] leading-relaxed whitespace-pre-wrap text-fg"
         >
           {JSON.stringify(args, null, 2)}
         </pre>
@@ -260,15 +272,16 @@ export function ApprovalCard({
         </div>
       )}
       {outcome ? (
-        <p className="text-[12.5px] text-fg-secondary">{outcome}</p>
+        <p className="text-[13px] text-fg-secondary">{outcome}</p>
       ) : canDecide ? (
         <div className="flex flex-wrap items-center gap-2">
-          <Button variant="primary" size="30" disabled={busy} onClick={approve}>
-            {editing ? "Approve with edits" : "Approve"}
+          {/* Neutral, not lime: approving runs the tool for real, so it shouldn't read as the default. */}
+          <Button variant="subtle" size="32" disabled={busy} onClick={approve}>
+            {editing ? "Approve with edits" : approveLabel(toolName)}
           </Button>
           <Button
             variant="outline"
-            size="30"
+            size="32"
             disabled={busy || (rejecting && !note.trim())}
             onClick={() => {
               if (!rejectNeedsNote) onReject();
@@ -279,8 +292,8 @@ export function ApprovalCard({
             {rejecting ? "Reject with note" : "Reject"}
           </Button>
           <Button
-            variant="ghost"
-            size="30"
+            variant="outline"
+            size="32"
             disabled={busy}
             aria-pressed={editing}
             onClick={() => {
@@ -289,13 +302,12 @@ export function ApprovalCard({
               setDraft(JSON.stringify(args, null, 2));
             }}
           >
-            {editing ? "Cancel edit" : "Edit args"}
+            {editing ? "Cancel edit" : "Edit arguments"}
           </Button>
         </div>
       ) : (
-        <p className="text-[12.5px] text-fg-secondary">{cannotDecideReason}</p>
+        <p className="text-[13px] text-fg-secondary">{cannotDecideReason}</p>
       )}
-      {footer && <footer className="text-[12px] text-fg-muted">{footer}</footer>}
     </section>
   );
 }
@@ -451,7 +463,7 @@ export function StepHitlForm({
     >
       <header className="flex items-center gap-2 text-[13px]">
         <Pause className="size-4 text-warning" aria-hidden />
-        <span className="font-semibold">Step {request.stepName} is waiting</span>
+        <span className="font-medium">Step {request.stepName} is waiting</span>
       </header>
       {request.confirmation && <p className="text-[13px] text-fg-secondary">{request.confirmation}</p>}
       {request.outputReview && (
@@ -481,13 +493,12 @@ export function StepHitlForm({
                   <span className="ml-1.5 font-mono text-[11px] text-fg-muted">{field.type}</span>
                 </label>
                 {field.allowedValues && field.allowedValues.length > 0 ? (
-                  <select
+                  <NativeSelect
                     id={id}
                     value={values[field.name] ?? ""}
                     onChange={(event) => {
                       setValues({ ...values, [field.name]: event.target.value });
                     }}
-                    className="h-8 rounded-control border border-border-input bg-surface px-2 text-[13px]"
                   >
                     <option value="">Choose…</option>
                     {field.allowedValues.map((value) => (
@@ -495,20 +506,19 @@ export function StepHitlForm({
                         {value}
                       </option>
                     ))}
-                  </select>
+                  </NativeSelect>
                 ) : field.type === "bool" ? (
-                  <select
+                  <NativeSelect
                     id={id}
                     value={values[field.name] ?? ""}
                     onChange={(event) => {
                       setValues({ ...values, [field.name]: event.target.value });
                     }}
-                    className="h-8 rounded-control border border-border-input bg-surface px-2 text-[13px]"
                   >
                     <option value="">Choose…</option>
                     <option value="true">true</option>
                     <option value="false">false</option>
-                  </select>
+                  </NativeSelect>
                 ) : (
                   <Input
                     id={id}

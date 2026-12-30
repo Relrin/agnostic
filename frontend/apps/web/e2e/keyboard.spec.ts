@@ -35,12 +35,12 @@ test("chat: send a message with Enter and approve the paused refund with edited 
 
   await expect(page).toHaveURL(/\/chat\/agents\/support-triage\/ses_7f3a91c2/);
   const run = page.getByRole("article", { name: "Run run_9f2c41" });
-  await expect(run.getByText("PAUSED")).toBeVisible();
+  await expect(run.getByText("Paused", { exact: true })).toBeVisible();
 
   const approval = page.getByRole("region", { name: "Approval required for refund_customer" });
-  await tabTo(page, approval.getByRole("button", { name: "Edit args" }));
+  await tabTo(page, approval.getByRole("button", { name: "Edit arguments" }));
   await page.keyboard.press("Enter");
-  const args = approval.getByLabel("tool_args (JSON)");
+  const args = approval.getByLabel("Tool arguments (JSON)");
   await tabTo(page, args);
   await page.keyboard.press("ControlOrMeta+a");
   await page.keyboard.type('{"customer_id": "cus_8812", "amount": 45, "reason": "requested in chat"}');
@@ -48,7 +48,9 @@ test("chat: send a message with Enter and approve the paused refund with edited 
   await page.keyboard.press("Enter");
 
   await expect(page.getByText("Done. Refunded 45.00 to cus_8812 (requested in chat).")).toBeVisible();
-  await expect(page.getByRole("article", { name: "Run run_9f2c41" }).getByText("COMPLETED")).toBeVisible();
+  await expect(
+    page.getByRole("article", { name: "Run run_9f2c41" }).getByText("Completed", { exact: true }),
+  ).toBeVisible();
   expect(gateway.decided).toEqual([
     {
       decision: "approve",
@@ -68,9 +70,9 @@ test("approvals: open the pending refund, write a note and reject it from the ke
 
   await expect(page).toHaveURL(/approval=apv_7Kq2/);
   const aside = page.getByRole("complementary", { name: "Approval details" });
-  await expect(aside.getByText("RUN PAUSED", { exact: true })).toBeVisible();
+  await expect(aside.getByText("Run paused", { exact: true })).toBeVisible();
 
-  await tabTo(page, aside.getByLabel("Note · required to reject"));
+  await tabTo(page, aside.getByLabel("Note (required to reject)"));
   await page.keyboard.type("Outside the 30-day refund window.");
   const reject = aside.getByRole("button", { name: "Reject" });
   await tabTo(page, reject);
@@ -85,7 +87,7 @@ test("studio: publish the agent draft past a failed gate with a reason", async (
   await stubApi(page);
   const studio = await stubStudio(page);
   await page.goto("/i/staging-agentos/studio/agents/support-triage");
-  await expect(page.getByText(/Draft v4 · based on v3/)).toBeVisible();
+  await expect(page.getByRole("button", { name: /^Draft v4\. Based on v3/ })).toBeVisible();
 
   const open = page.getByRole("button", { name: "Publish v4" });
   await tabTo(page, open);

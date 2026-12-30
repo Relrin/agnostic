@@ -1,4 +1,5 @@
 // Form building blocks: a labelled field with hint and error, textarea, switch.
+import { ChevronDown } from "lucide-react";
 import { useId, type ComponentProps, type ReactNode } from "react";
 
 import { cn } from "../lib/cn";
@@ -63,6 +64,7 @@ export function Switch({
   description,
   disabled,
   hideLabel = false,
+  size = "sm",
 }: {
   checked: boolean;
   onCheckedChange: (checked: boolean) => void;
@@ -71,12 +73,14 @@ export function Switch({
   disabled?: boolean;
   /** Only screen readers get the label (a switch in a table row: "Enable daily-brief"). */
   hideLabel?: boolean;
+  /** "sm": 32x20 (table rows); "md": 44x28 (settings rows). The knob keeps the same inset on every side. */
+  size?: "sm" | "md";
 }) {
   const id = useId();
   return (
     <div className={cn("items-start", hideLabel ? "inline-flex" : "flex justify-between gap-4")}>
       <div className={cn("flex flex-col gap-0.5", hideLabel && "sr-only")}>
-        <label htmlFor={id} className="text-[13.5px] font-medium">
+        <label htmlFor={id} className="text-[14px] font-medium">
           {label}
         </label>
         {description && <p className="text-[12.5px] text-fg-secondary">{description}</p>}
@@ -91,15 +95,19 @@ export function Switch({
           onCheckedChange(!checked);
         }}
         className={cn(
-          "relative h-5 w-9 shrink-0 cursor-pointer rounded-full border transition-colors disabled:cursor-not-allowed disabled:opacity-50",
-          checked ? "border-accent bg-accent" : "border-border-strong bg-surface-hover",
+          "relative shrink-0 cursor-pointer rounded-full transition-colors disabled:cursor-not-allowed disabled:opacity-50",
+          size === "md" ? "h-7 w-11" : "h-5 w-8",
+          checked ? "bg-accent" : "bg-border-strong",
         )}
       >
         <span
           aria-hidden
           className={cn(
-            "absolute top-0.5 left-0 size-3.5 rounded-full transition-transform",
-            checked ? "translate-x-[18px] bg-accent-fg" : "translate-x-0.5 bg-fg-secondary",
+            "absolute left-0 rounded-full transition-transform",
+            size === "md" ? "top-1 size-5" : "top-0.5 size-4",
+            checked
+              ? cn("bg-accent-fg", size === "md" ? "translate-x-5" : "translate-x-3.5")
+              : cn("bg-fg-secondary", size === "md" ? "translate-x-1" : "translate-x-0.5"),
           )}
         />
       </button>
@@ -155,5 +163,21 @@ export function RadioCards<T extends string>({
         })}
       </div>
     </fieldset>
+  );
+}
+
+/** A native `<select>` with the same chevron, size and colors as `SelectTrigger`. */
+export function NativeSelect({ className, ...props }: ComponentProps<"select">) {
+  return (
+    <span data-slot="native-select" className={cn("relative inline-flex w-full min-w-0", className)}>
+      <select
+        className="h-8 w-full min-w-0 cursor-pointer appearance-none rounded-button border border-border-input bg-surface pr-8 pl-2.5 text-[13px] text-fg focus-visible:border-accent focus-visible:outline-none disabled:cursor-not-allowed disabled:text-fg-disabled [&>option]:bg-surface [&>option]:text-fg"
+        {...props}
+      />
+      <ChevronDown
+        aria-hidden
+        className="pointer-events-none absolute top-1/2 right-2 size-4 -translate-y-1/2 text-fg-muted"
+      />
+    </span>
   );
 }

@@ -153,7 +153,7 @@ export function Tour({
           <span className="eyebrow">
             {label ? `${label} · ` : ""}Step {index + 1} of {steps.length}
           </span>
-          <h2 id={titleId} className="text-[14px] font-semibold">
+          <h2 id={titleId} className="text-[14px] font-medium">
             {step.title}
           </h2>
           <div id={bodyId} className="text-[13px] text-fg-secondary">

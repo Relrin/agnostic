@@ -21,3 +21,9 @@ class ContextSettings(BaseSettings):
     """Sessions of the memory's user and agent searched for the run a memory came from."""
     provenance_traces: int = Field(default=50, ge=1, le=500)
     """Newest traces of the agents holding a filesystem read when looking for file writes without agnostic-bridge."""
+    max_upload_bytes: int = Field(default=1_000_000, ge=1_000, le=50_000_000)
+    """Largest file a person may upload to an agent filesystem (AgentOS stores default to 1 MB per file)."""
+    max_upload_files: int = Field(default=20, ge=1, le=200)
+    """Files in one upload."""
+    max_crawl_pages: int = Field(default=50, ge=1, le=200)
+    """Pages one knowledge crawl may read; the runtime caps it again."""

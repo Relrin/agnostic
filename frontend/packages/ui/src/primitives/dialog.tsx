@@ -68,7 +68,7 @@ export function DialogFooter({ className, ...props }: ComponentProps<"div">) {
 }
 
 export function DialogTitle({ className, ...props }: ComponentProps<typeof DialogPrimitive.Title>) {
-  return <DialogPrimitive.Title className={cn("text-[16px] font-semibold", className)} {...props} />;
+  return <DialogPrimitive.Title className={cn("text-[16px] font-medium", className)} {...props} />;
 }
 
 export function DialogDescription({

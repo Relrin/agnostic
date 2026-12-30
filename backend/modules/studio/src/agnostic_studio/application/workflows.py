@@ -19,6 +19,7 @@ from agnostic_spec.v3_1 import WorkflowConfig, parse, shape_errors, step_count
 from agnostic_studio.application.access import BRIDGE_CEL, READ_SCOPE, WRITE_SCOPE, StudioAccess, page_items
 from agnostic_studio.application.ports import SourceRunner, StudioStore
 from agnostic_studio.application.source_jobs import Evaluation, check_job, evaluate_job
+from agnostic_studio.application.steps import FROZEN_KEY
 from agnostic_studio.application.validation import ValidationReport, Validator
 from agnostic_studio.domain.model import CanvasLayout
 
@@ -204,7 +205,17 @@ class Workflows:
         self, principal: Principal, ref: str, component_id: str, version: int, layout: dict[str, Any]
     ) -> CanvasLayout:
         instance = await self._access.instance(principal, ref, WRITE_SCOPE)
-        saved = CanvasLayout(instance.id, component_id, version, layout, principal.id, utcnow())
+        # Frozen step outputs live in the same record but have their own endpoints: a layout save keeps them.
+        previous = await self._store.canvas_layout(instance.id, component_id, version)
+        kept = {FROZEN_KEY: previous.layout[FROZEN_KEY]} if previous and FROZEN_KEY in previous.layout else {}
+        saved = CanvasLayout(
+            instance.id,
+            component_id,
+            version,
+            {**{key: value for key, value in layout.items() if key != FROZEN_KEY}, **kept},
+            principal.id,
+            utcnow(),
+        )
         await self._store.save_canvas_layout(saved)
         await self._store.commit()
         return saved

@@ -55,18 +55,19 @@ describe("SourcesPage", () => {
     const cards = within(list).getAllByRole("button");
     expect(cards).toHaveLength(3);
     expect(cards[0]).toHaveAttribute("aria-pressed", "true");
-    expect(cards[0]).toHaveTextContent("northwind/agent-platform · main");
-    expect(cards[0]).toHaveTextContent("↓ 2 incoming");
-    expect(cards[0]).toHaveTextContent("↑ 1 outgoing");
+    expect(cards[0]).toHaveTextContent("northwind/agent-platform");
+    expect(cards[0]).toHaveTextContent("main");
+    expect(cards[0]).toHaveTextContent("2 incoming");
+    expect(cards[0]).toHaveTextContent("1 outgoing");
     expect(cards[0]).toHaveTextContent("1 conflict");
-    expect(cards[1]).toHaveTextContent("up to date");
-    expect(cards[1]).toHaveTextContent("read-only");
-    expect(cards[2]).toHaveTextContent("in sync · 18 files");
+    expect(cards[1]).toHaveTextContent("Up to date");
+    expect(cards[1]).toHaveTextContent("Pull only");
+    expect(cards[2]).toHaveTextContent("In sync, 18 files");
 
     const mappings = screen.getByRole("list", { name: "Path mappings" });
     expect(mappings).toHaveTextContent("agents/*.py");
     expect(mappings).toHaveTextContent("Agents · 6");
-    expect(mappings).toHaveTextContent("Registry · read-only");
+    expect(mappings).toHaveTextContent("Registry (read-only)");
     expect(screen.getByRole("radio", { name: "On demand" })).toBeChecked();
     expect(screen.getByRole("radio", { name: "Open a pull request" })).toBeChecked();
   });
@@ -94,10 +95,12 @@ describe("SourcesPage", () => {
     renderPage(SourcesPage, { path: PATH, url: URL });
     const outgoing = await screen.findByRole("region", { name: "Outgoing" });
     expect(
-      await within(outgoing).findByText(
-        "Draft v4 by Priya Nair · temperature 0.7 → 0.2, one new instruction",
-      ),
+      await within(outgoing).findByText("temperature 0.7 → 0.2, one new instruction"),
     ).toBeInTheDocument();
+    expect(within(outgoing).getByText("Draft v4 by Priya Nair")).toBeInTheDocument();
+    expect(
+      within(outgoing).getByRole("checkbox", { name: "Include agents/support_triage.py" }),
+    ).toBeChecked();
     expect(
       await within(outgoing).findByText(
         "Branch studio/support-triage-v4 · PR into main · 1 review from Platform required",
@@ -106,7 +109,7 @@ describe("SourcesPage", () => {
     expect(within(outgoing).getByRole("textbox", { name: "Commit message" })).toHaveValue(
       "support-triage: lower temperature, add refund rule",
     );
-    await user.click(within(outgoing).getByRole("button", { name: "Commit & open PR" }));
+    await user.click(within(outgoing).getByRole("button", { name: "Commit and open PR" }));
     await waitFor(() => {
       expect(calls.commits).toEqual([
         { change_ids: ["sch_out"], message: "support-triage: lower temperature, add refund rule" },
@@ -118,11 +121,11 @@ describe("SourcesPage", () => {
     const user = userEvent.setup();
     renderPage(SourcesPage, { path: PATH, url: URL });
     const conflict = await screen.findByRole("article", { name: "Conflict on instructions[2]" });
-    expect(conflict).toHaveTextContent("Repo · e81f0c4 · Sam Rivera");
+    expect(conflict).toHaveTextContent("RepoCommit e81f0c4 by Sam Rivera");
     expect(conflict).toHaveTextContent("Refunds over $200 need a manager.");
-    expect(conflict).toHaveTextContent("Studio · draft v6 · Maya Chen");
+    expect(conflict).toHaveTextContent("StudioDraft v6 by Maya Chen");
     expect(conflict).toHaveTextContent("Refunds over $150 need a manager.");
-    await user.click(within(conflict).getByRole("button", { name: "Keep repo" }));
+    await user.click(within(conflict).getByRole("button", { name: "Keep repo version" }));
     await waitFor(() => {
       expect(calls.resolutions).toEqual([{ conflict: "scf_1", resolution: "keep_repo" }]);
     });

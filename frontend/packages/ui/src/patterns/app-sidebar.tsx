@@ -6,7 +6,6 @@ import {
   Sidebar,
   SidebarGroupLabel,
   SidebarItemContent,
-  SidebarSeparator,
   navItemClassName,
   type NavBadge,
   type NavIcon,
@@ -51,20 +50,20 @@ export type AppSidebarProps = {
 /** Org badge (one org per install, so no switcher menu). */
 export function OrgBadge({ org }: { org: SidebarOrg }) {
   return (
-    <div className="flex h-11 w-full items-center gap-2.5 rounded-segment px-2">
+    <div className="flex h-11 w-full items-center gap-2 pr-2 pl-1.5">
       {org.logoUrl ? (
-        <img alt="" src={org.logoUrl} className="size-7 shrink-0 rounded-control object-cover" />
+        <img alt="" src={org.logoUrl} className="size-7 shrink-0 rounded-button object-cover" />
       ) : (
         <span
           aria-hidden
-          className="grid size-7 shrink-0 place-items-center rounded-control bg-accent text-[14px] font-bold text-accent-fg"
+          className="grid size-7 shrink-0 place-items-center rounded-button bg-accent text-[14px] font-medium text-accent-fg"
         >
           {org.logoLetter ?? org.name.slice(0, 1)}
         </span>
       )}
-      <span className="flex min-w-0 flex-1 flex-col gap-px">
-        <span className="truncate text-[13.5px] font-semibold">{org.name}</span>
-        <span className="text-[11.5px] text-fg-muted">{org.detail}</span>
+      <span className="flex min-w-0 flex-1 flex-col">
+        <span className="truncate text-[14px] font-medium">{org.name}</span>
+        <span className="text-[12px] text-fg-muted">{org.detail}</span>
       </span>
     </div>
   );
@@ -102,9 +101,9 @@ export function AppSidebar({
       <button
         type="button"
         onClick={onSearch}
-        className="mt-1.5 mb-2 flex h-[34px] w-full cursor-pointer items-center gap-2 rounded-button border border-border bg-surface px-2.5 text-left text-[13px] text-fg-muted hover:border-border-strong"
+        className="mt-1 mb-2 flex h-8 w-full cursor-pointer items-center gap-2 rounded-button border border-border-subtle bg-surface px-3 text-left text-[13px] text-fg-muted hover:border-border-strong"
       >
-        <Search className="size-[15px]" aria-hidden />
+        <Search className="size-4" aria-hidden />
         <span className="flex-1">Search or jump to…</span>
         <Kbd>⌘K</Kbd>
       </button>
@@ -116,16 +115,15 @@ export function AppSidebar({
             <ul className="flex flex-col gap-0.5">{group.items.map(item)}</ul>
           </section>
         ))}
-        <SidebarSeparator />
-        <ul className="flex flex-col gap-0.5">{footer.map(item)}</ul>
+        <ul className="mt-4 flex flex-col gap-0.5">{footer.map(item)}</ul>
       </div>
 
-      <div className="mt-3 flex items-center gap-2.5 rounded-segment border border-border-subtle bg-surface p-2">
+      <div className="mt-4 flex items-center gap-2 pt-1 pr-1 pl-1.5">
         <Avatar id={user.id} name={user.name} />
         <div className="flex min-w-0 flex-1 flex-col">
           <span className="truncate text-[13px] font-medium">{user.name}</span>
-          <span className="truncate text-[11.5px] text-fg-muted">
-            {user.role} · {user.email}
+          <span className="truncate text-[12px] text-fg-muted" title={user.role || undefined}>
+            {user.email}
           </span>
         </div>
         <button

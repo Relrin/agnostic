@@ -8,7 +8,10 @@ from dishka import (
     provide,  # pyright: ignore[reportUnknownVariableType]
 )
 
+from agnostic_audit.facade import AuditLog
 from agnostic_context.application.calls import ContextCalls
+from agnostic_context.application.crawl import CrawlUrl
+from agnostic_context.application.file_writes import WriteFiles
 from agnostic_context.application.files import FindFileProvenance
 from agnostic_context.application.knowledge import ListContent, ListKnowledgeBases
 from agnostic_context.application.learnings import DataSubjectRequest, DeleteUserLearnings, LearningCounts
@@ -41,3 +44,11 @@ class ContextProvider(Provider):
     @provide
     def file_provenance(self, calls: ContextCalls, settings: ContextSettings) -> FindFileProvenance:
         return FindFileProvenance(calls, settings.provenance_traces)
+
+    @provide
+    def write_files(self, calls: ContextCalls, audit: AuditLog, settings: ContextSettings) -> WriteFiles:
+        return WriteFiles(calls, audit, settings.max_upload_bytes, settings.max_upload_files)
+
+    @provide
+    def crawl(self, calls: ContextCalls, settings: ContextSettings) -> CrawlUrl:
+        return CrawlUrl(calls, settings.max_crawl_pages)

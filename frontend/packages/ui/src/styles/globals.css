@@ -65,11 +65,14 @@
   --color-info: var(--info);
   --color-info-hover: var(--info-hover);
   --color-modified: var(--modified);
+  --color-success: var(--success);
 
   --color-entity-agent: var(--entity-agent);
   --color-entity-team: var(--entity-team);
   --color-entity-workflow: var(--entity-workflow);
   --color-entity-fn: var(--entity-fn);
+  --color-entity-tool: var(--entity-tool);
+  --color-entity-model: var(--entity-model);
   --color-note: var(--note);
   --color-note-border: var(--note-border);
   --color-note-fg: var(--note-fg);
@@ -134,17 +137,25 @@
   }
 
   a {
-    color: var(--info);
+    color: var(--fg);
+    text-decoration-color: rgb(236 237 239 / 0.32);
+    text-underline-offset: 3px;
   }
 
   a:hover {
-    color: var(--info-hover);
+    color: #fff;
   }
 
   /* A link inside running text is underlined, not told apart by colour alone (WCAG 1.4.1). */
-  p a:not([data-slot]) {
+  p a:not([data-slot]),
+  a[data-link] {
     text-decoration-line: underline;
-    text-underline-offset: 2px;
+  }
+
+  h1,
+  h2,
+  h3 {
+    font-weight: 500;
   }
 
   :focus-visible {
@@ -174,11 +185,10 @@
     font-variant-numeric: tabular-nums;
   }
 
+  /* Section and column labels: sentence case, 12px medium. */
   .eyebrow {
-    font-family: var(--font-mono);
-    font-size: 10.5px;
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
-    color: var(--fg-faint);
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--fg-muted);
   }
 }

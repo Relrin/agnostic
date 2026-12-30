@@ -3344,6 +3344,56 @@
         "title": "Body_assistant_ask_question",
         "type": "object"
       },
+      "Body_context_upload_files": {
+        "properties": {
+          "directory": {
+            "default": "",
+            "description": "Folder to upload into; the root when empty",
+            "maxLength": 1024,
+            "title": "Directory",
+            "type": "string"
+          },
+          "files": {
+            "description": "Text files, each within the upload size limit",
+            "items": {
+              "contentMediaType": "application/octet-stream",
+              "type": "string"
+            },
+            "title": "Files",
+            "type": "array"
+          },
+          "namespace": {
+            "maxLength": 255,
+            "minLength": 1,
+            "title": "Namespace",
+            "type": "string"
+          },
+          "overwrite": {
+            "default": false,
+            "description": "Replace files that exist instead of skipping them",
+            "title": "Overwrite",
+            "type": "boolean"
+          },
+          "user_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "User partition (admins only)",
+            "title": "User Id"
+          }
+        },
+        "required": [
+          "namespace",
+          "files"
+        ],
+        "title": "Body_context_upload_files",
+        "type": "object"
+      },
       "BreakGlassUserOut": {
         "properties": {
           "display_name": {
@@ -6161,9 +6211,29 @@
             "title": "Agents",
             "type": "array"
           },
+          "authorization_enabled": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The runtime verifies JWTs and enforces scopes (its ``auth_mode`` is jwt); None until probed",
+            "title": "Authorization Enabled"
+          },
           "available_models": {
             "items": {},
             "title": "Available Models",
+            "type": "array"
+          },
+          "database_details": {
+            "description": "Each database with the sections and tables using it",
+            "items": {
+              "$ref": "#/components/schemas/DatabaseOut"
+            },
+            "title": "Database Details",
             "type": "array"
           },
           "databases": {
@@ -6181,6 +6251,21 @@
               }
             ],
             "title": "Description"
+          },
+          "excluded_route_paths": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Paths the runtime serves without a token; None when the runtime doesn't report them",
+            "title": "Excluded Route Paths"
           },
           "fetched_at": {
             "anyOf": [
@@ -6258,7 +6343,10 @@
           "agents",
           "teams",
           "workflows",
-          "sections"
+          "sections",
+          "authorization_enabled",
+          "excluded_route_paths",
+          "database_details"
         ],
         "title": "ConfigOut",
         "type": "object"
@@ -7287,6 +7375,112 @@
         "title": "CountsOut",
         "type": "object"
       },
+      "CrawlIn": {
+        "properties": {
+          "chunker": {
+            "anyOf": [
+              {
+                "maxLength": 100,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Chunker"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "maxLength": 5000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "levels": {
+            "default": 1,
+            "description": "Levels of same-site links to follow; 0 reads only the page",
+            "maximum": 5.0,
+            "minimum": 0.0,
+            "title": "Levels",
+            "type": "integer"
+          },
+          "metadata": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Metadata"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "url": {
+            "description": "The page to start from (http or https)",
+            "maxLength": 2048,
+            "minLength": 1,
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "url"
+        ],
+        "title": "CrawlIn",
+        "type": "object"
+      },
+      "CrawlOut": {
+        "properties": {
+          "id": {
+            "description": "The content row; poll GET /knowledge/content/{id}/status",
+            "title": "Id",
+            "type": "string"
+          },
+          "levels": {
+            "title": "Levels",
+            "type": "integer"
+          },
+          "max_pages": {
+            "title": "Max Pages",
+            "type": "integer"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "status",
+          "levels",
+          "max_pages"
+        ],
+        "title": "CrawlOut",
+        "type": "object"
+      },
       "CreateIn": {
         "properties": {
           "component_id": {
@@ -7523,6 +7717,44 @@
           "outcomes"
         ],
         "title": "DataSubjectOut",
+        "type": "object"
+      },
+      "DatabaseOut": {
+        "description": "One database id from ``/config``, with the features that store data in it and the tables they report.",
+        "properties": {
+          "domains": {
+            "description": "Sections that use it, e.g. [\"session\", \"memory\", \"traces\"]",
+            "items": {
+              "type": "string"
+            },
+            "title": "Domains",
+            "type": "array"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "os_database": {
+            "description": "The OS-level database (``os_database``)",
+            "title": "Os Database",
+            "type": "boolean"
+          },
+          "tables": {
+            "description": "Table names the runtime reports for it, sorted",
+            "items": {
+              "type": "string"
+            },
+            "title": "Tables",
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "os_database",
+          "domains",
+          "tables"
+        ],
+        "title": "DatabaseOut",
         "type": "object"
       },
       "DatasetDetailOut": {
@@ -10323,6 +10555,246 @@
         "title": "FileReaderOut",
         "type": "object"
       },
+      "FileWriteSupportOut": {
+        "properties": {
+          "max_upload_bytes": {
+            "title": "Max Upload Bytes",
+            "type": "integer"
+          },
+          "max_upload_files": {
+            "title": "Max Upload Files",
+            "type": "integer"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why not, in a sentence",
+            "title": "Reason"
+          },
+          "writable": {
+            "description": "The instance takes uploads and you hold filesystem:write there",
+            "title": "Writable",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "writable",
+          "reason",
+          "max_upload_bytes",
+          "max_upload_files"
+        ],
+        "title": "FileWriteSupportOut",
+        "type": "object"
+      },
+      "FolderIn": {
+        "properties": {
+          "namespace": {
+            "maxLength": 255,
+            "minLength": 1,
+            "title": "Namespace",
+            "type": "string"
+          },
+          "path": {
+            "description": "Relative folder path inside the filesystem",
+            "maxLength": 1024,
+            "minLength": 1,
+            "title": "Path",
+            "type": "string"
+          },
+          "user_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "User partition (admins only); the shared one when empty",
+            "title": "User Id"
+          }
+        },
+        "required": [
+          "namespace",
+          "path"
+        ],
+        "title": "FolderIn",
+        "type": "object"
+      },
+      "FormatIn": {
+        "properties": {
+          "code": {
+            "maxLength": 256000,
+            "title": "Code",
+            "type": "string"
+          },
+          "component_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Component Id"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/KindIn"
+          }
+        },
+        "required": [
+          "kind",
+          "code"
+        ],
+        "title": "FormatIn",
+        "type": "object"
+      },
+      "FormatOut": {
+        "properties": {
+          "code": {
+            "description": "The formatted code; the input unchanged when ruff couldn't run.",
+            "title": "Code",
+            "type": "string"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "ruff": {
+            "$ref": "#/components/schemas/RuffOut"
+          }
+        },
+        "required": [
+          "code",
+          "error",
+          "ruff"
+        ],
+        "title": "FormatOut",
+        "type": "object"
+      },
+      "FreezeStepIn": {
+        "properties": {
+          "output": {
+            "description": "What the step returns instead of running.",
+            "maxLength": 100000,
+            "title": "Output",
+            "type": "string"
+          },
+          "run_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The test run the output came from.",
+            "title": "Run Id"
+          },
+          "version": {
+            "minimum": 1.0,
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version",
+          "output"
+        ],
+        "title": "FreezeStepIn",
+        "type": "object"
+      },
+      "FrozenStepOut": {
+        "properties": {
+          "frozen_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Frozen At"
+          },
+          "frozen_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Frozen By"
+          },
+          "output": {
+            "title": "Output",
+            "type": "string"
+          },
+          "run_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Run Id"
+          },
+          "step": {
+            "title": "Step",
+            "type": "string"
+          }
+        },
+        "required": [
+          "step",
+          "output",
+          "run_id",
+          "frozen_at",
+          "frozen_by"
+        ],
+        "title": "FrozenStepOut",
+        "type": "object"
+      },
+      "FrozenStepsOut": {
+        "properties": {
+          "steps": {
+            "items": {
+              "$ref": "#/components/schemas/FrozenStepOut"
+            },
+            "title": "Steps",
+            "type": "array"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version",
+          "steps"
+        ],
+        "title": "FrozenStepsOut",
+        "type": "object"
+      },
       "FunctionOut": {
         "properties": {
           "description": {
@@ -12961,6 +13433,12 @@
             },
             "title": "Bases",
             "type": "array"
+          },
+          "crawl": {
+            "default": false,
+            "description": "The instance can follow a URL's same-site links (POST …/knowledge/crawl, agnostic-bridge)",
+            "title": "Crawl",
+            "type": "boolean"
           }
         },
         "required": [
@@ -22699,6 +23177,45 @@
         "title": "StepStatsOut",
         "type": "object"
       },
+      "StepTestRunIn": {
+        "properties": {
+          "message": {
+            "anyOf": [
+              {
+                "maxLength": 20000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The step's input; without one, the output of the nearest earlier frozen step.",
+            "title": "Message"
+          },
+          "session_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Session Id"
+          },
+          "version": {
+            "description": "The draft whose step runs.",
+            "minimum": 1.0,
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version"
+        ],
+        "title": "StepTestRunIn",
+        "type": "object"
+      },
       "StepUpOut": {
         "properties": {
           "authenticated_at": {
@@ -24283,6 +24800,72 @@
         "title": "UnreadOut",
         "type": "object"
       },
+      "UploadOut": {
+        "properties": {
+          "files": {
+            "items": {
+              "$ref": "#/components/schemas/UploadResultOut"
+            },
+            "title": "Files",
+            "type": "array"
+          }
+        },
+        "required": [
+          "files"
+        ],
+        "title": "UploadOut",
+        "type": "object"
+      },
+      "UploadResultOut": {
+        "properties": {
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why this file wasn't written (it exists, it's too large…)",
+            "title": "Error"
+          },
+          "name": {
+            "description": "The file name as uploaded",
+            "title": "Name",
+            "type": "string"
+          },
+          "path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Path"
+          },
+          "written": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WrittenFileOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "name",
+          "path",
+          "written",
+          "error"
+        ],
+        "title": "UploadResultOut",
+        "type": "object"
+      },
       "UsedByOut": {
         "properties": {
           "component_id": {
@@ -24938,6 +25521,61 @@
         "title": "WriteCheckOut",
         "type": "object"
       },
+      "WrittenFileOut": {
+        "properties": {
+          "path": {
+            "title": "Path",
+            "type": "string"
+          },
+          "size_bytes": {
+            "title": "Size Bytes",
+            "type": "integer"
+          },
+          "updated_at": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Epoch seconds",
+            "title": "Updated At"
+          },
+          "user_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "User Id"
+          },
+          "version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Version"
+          }
+        },
+        "required": [
+          "path",
+          "size_bytes",
+          "version",
+          "updated_at",
+          "user_id"
+        ],
+        "title": "WrittenFileOut",
+        "type": "object"
+      },
       "agnostic_assistant__api__schemas__SourceOut": {
         "properties": {
           "kind": {
@@ -25068,7 +25706,7 @@
   "info": {
     "summary": "Self-hosted control plane for Agno AgentOS",
     "title": "Agnostic",
-    "version": "0.4.1"
+    "version": "0.4.2"
   },
   "openapi": "3.1.0",
   "paths": {
@@ -34199,6 +34837,70 @@
         ]
       }
     },
+    "/api/v1/instances/{instance}/files/folders": {
+      "post": {
+        "operationId": "context_create_folder",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "instance",
+            "required": true,
+            "schema": {
+              "title": "Instance",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FolderIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WrittenFileOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Create a folder in an agent filesystem (needs filesystem:write and the bridge)",
+        "tags": [
+          "context"
+        ]
+      }
+    },
     "/api/v1/instances/{instance}/files/provenance": {
       "get": {
         "operationId": "context_file_provenance",
@@ -34274,6 +34976,124 @@
           }
         },
         "summary": "Which runs wrote and read a workspace file (exact with agnostic-bridge, otherwise best effort)",
+        "tags": [
+          "context"
+        ]
+      }
+    },
+    "/api/v1/instances/{instance}/files/uploads": {
+      "post": {
+        "operationId": "context_upload_files",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "instance",
+            "required": true,
+            "schema": {
+              "title": "Instance",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_context_upload_files"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UploadOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Upload text files into a folder of an agent filesystem (needs filesystem:write and the bridge)",
+        "tags": [
+          "context"
+        ]
+      }
+    },
+    "/api/v1/instances/{instance}/files/write-support": {
+      "get": {
+        "operationId": "context_file_write_support",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "instance",
+            "required": true,
+            "schema": {
+              "title": "Instance",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FileWriteSupportOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Whether you can upload files and create folders here, and the upload limits",
         "tags": [
           "context"
         ]
@@ -34711,6 +35531,86 @@
           }
         },
         "summary": "Knowledge content filtered by status, type and text, with status and type counts (needs knowledge:read)",
+        "tags": [
+          "context"
+        ]
+      }
+    },
+    "/api/v1/instances/{instance}/knowledge/crawl": {
+      "post": {
+        "operationId": "context_crawl_url",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "instance",
+            "required": true,
+            "schema": {
+              "title": "Instance",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "knowledge_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Knowledge Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CrawlIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CrawlOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Add a URL and the same-site pages it links to, up to `levels` deep (needs knowledge:write and the bridge)",
         "tags": [
           "context"
         ]
@@ -38148,6 +39048,79 @@
         ]
       }
     },
+    "/api/v1/instances/{instance}/studio/components/{component_id}/frozen-steps": {
+      "get": {
+        "operationId": "studio_get_frozen_steps",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "instance",
+            "required": true,
+            "schema": {
+              "title": "Instance",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "component_id",
+            "required": true,
+            "schema": {
+              "title": "Component Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "version",
+            "required": true,
+            "schema": {
+              "minimum": 1,
+              "title": "Version",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FrozenStepsOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "The draft's frozen steps, with the outputs they reuse",
+        "tags": [
+          "studio"
+        ]
+      }
+    },
     "/api/v1/instances/{instance}/studio/components/{component_id}/promotions": {
       "get": {
         "operationId": "studio_list_promotions",
@@ -38653,6 +39626,243 @@
         ]
       }
     },
+    "/api/v1/instances/{instance}/studio/components/{component_id}/steps/{step}/frozen": {
+      "delete": {
+        "operationId": "studio_unfreeze_step",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "instance",
+            "required": true,
+            "schema": {
+              "title": "Instance",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "component_id",
+            "required": true,
+            "schema": {
+              "title": "Component Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "step",
+            "required": true,
+            "schema": {
+              "title": "Step",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "version",
+            "required": true,
+            "schema": {
+              "minimum": 1,
+              "title": "Version",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FrozenStepsOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Unfreeze a step so it runs again",
+        "tags": [
+          "studio"
+        ]
+      },
+      "put": {
+        "operationId": "studio_freeze_step",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "instance",
+            "required": true,
+            "schema": {
+              "title": "Instance",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "component_id",
+            "required": true,
+            "schema": {
+              "title": "Component Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "step",
+            "required": true,
+            "schema": {
+              "title": "Step",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FreezeStepIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FrozenStepsOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Freeze a step's output: a later step run on its own starts from it",
+        "tags": [
+          "studio"
+        ]
+      }
+    },
+    "/api/v1/instances/{instance}/studio/components/{component_id}/steps/{step}/test-runs": {
+      "post": {
+        "operationId": "studio_step_test_run",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "instance",
+            "required": true,
+            "schema": {
+              "title": "Instance",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "component_id",
+            "required": true,
+            "schema": {
+              "title": "Component Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "step",
+            "required": true,
+            "schema": {
+              "title": "Step",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StepTestRunIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Run one workflow step on its own and stream its events (its agent, team or workflow; 501 otherwise)",
+        "tags": [
+          "studio"
+        ]
+      }
+    },
     "/api/v1/instances/{instance}/studio/components/{component_id}/test-runs": {
       "post": {
         "operationId": "studio_test_run",
@@ -38714,6 +39924,70 @@
           }
         },
         "summary": "Run a draft version and stream its events (delegated elevation; needs components:write and run)",
+        "tags": [
+          "studio"
+        ]
+      }
+    },
+    "/api/v1/instances/{instance}/studio/format": {
+      "post": {
+        "operationId": "studio_format_code",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "instance",
+            "required": true,
+            "schema": {
+              "title": "Instance",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FormatIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FormatOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Code formatted with ruff, then linted; nothing is stored",
         "tags": [
           "studio"
         ]

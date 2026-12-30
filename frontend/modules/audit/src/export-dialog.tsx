@@ -116,7 +116,7 @@ function RecentExports({ exclude }: { exclude: string | undefined }) {
               <span className="text-fg-muted">· {formatRelative(job.created_at)}</span>
             </span>
             {job.status === "done" ? (
-              <a href={downloadHref(job)} download className="text-info hover:text-info-hover">
+              <a href={downloadHref(job)} download>
                 Download
               </a>
             ) : (

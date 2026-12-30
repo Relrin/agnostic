@@ -51,11 +51,13 @@ const PERSONAL: { id: PersonalChannelName; label: string }[] = [
   { id: "slack", label: "Slack" },
 ];
 
+const CHANNEL_KIND: Record<ChannelKindName, string> = { slack: "Slack", email: "Email", webhook: "Webhook" };
+
 function Block({ title, children, action }: { title: ReactNode; children: ReactNode; action?: ReactNode }) {
   return (
-    <section className="flex flex-col gap-3 rounded-card border border-border bg-surface p-4">
+    <section className="flex flex-col gap-3 rounded-card border border-border-subtle bg-surface p-4">
       <header className="flex items-center justify-between gap-3">
-        <h3 className="text-[13.5px] font-semibold">{title}</h3>
+        <h2 className="text-[14px] font-medium">{title}</h2>
         {action}
       </header>
       {children}
@@ -241,7 +243,7 @@ function ChannelRow({ channel }: { channel: ChannelOut }) {
       <div className="flex min-w-0 flex-1 flex-col gap-0.5">
         <span className="flex items-center gap-2 text-[13px] font-medium">
           {channel.name}
-          <Badge tone="outline">{channel.kind}</Badge>
+          <Badge tone="outline">{CHANNEL_KIND[channel.kind]}</Badge>
           {channel.sends_direct_messages && <Badge tone="info">DMs</Badge>}
         </span>
         <span className="text-[12px] text-fg-muted">
@@ -302,7 +304,7 @@ function Defaults() {
     <table className="w-full text-[13px]">
       <caption className="sr-only">Default channels per event</caption>
       <thead>
-        <tr className="text-left text-[11.5px] text-fg-muted">
+        <tr className="text-left text-[12px] text-fg-muted">
           <th className="py-1.5 font-medium">Event</th>
           {PERSONAL.map((channel) => (
             <th key={channel.id} className="w-20 py-1.5 text-center font-medium">
@@ -474,6 +476,7 @@ export function ApprovalsSection({ instance }: { instance: InstanceOut }) {
       </Block>
       <Block title={`On ${instance.display_name}`}>
         <Switch
+          size="md"
           label="Stop runs when their approval expires"
           description="Off by default, like AgentOS: expired approvals are only shown. On: agent and team approvals are rejected as expired and the run continues with the rejection; workflows continue past their step timeout so AgentOS applies on_timeout."
           checked={policy.data.enforce_expiry}

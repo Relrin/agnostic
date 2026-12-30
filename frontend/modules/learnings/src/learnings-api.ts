@@ -15,6 +15,11 @@ export const LEARNING_TYPES = [
 ] as const;
 export type LearningType = (typeof LEARNING_TYPES)[number];
 
+/** "user_profile" → "User profile": tabs, selects and badges show these; the ids stay in the raw JSON. */
+export function typeLabel(type: string): string {
+  return humanize(type);
+}
+
 export type LearningFilters = {
   type: LearningType;
   user?: string | undefined;

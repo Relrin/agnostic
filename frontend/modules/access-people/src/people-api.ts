@@ -4,6 +4,7 @@ import {
   accessListBindingsOptions,
   accessListRolesOptions,
   directoryListGroupsOptions,
+  directoryScimStatusOptions,
   membersListMembersOptions,
   type BindingOut,
   type GroupOut,
@@ -209,6 +210,35 @@ export function grantsOn(grants: readonly Grant[], instanceId: string): Grant[] 
 
 export function groupBindings(groupId: string, bindings: readonly BindingOut[]): BindingOut[] {
   return bindings.filter((item) => item.principal_kind === "group" && item.principal_id === groupId);
+}
+
+/** "Okta" from a SCIM token labelled "Okta SCIM": the name people know their IdP by. */
+export function providerName(label: string): string {
+  return label.replace(/\s*SCIM\s*$/i, "").trim() || label;
+}
+
+export type ScimSource = {
+  provider: string;
+  label: string;
+  healthy: boolean;
+  lastSyncAt: string | null;
+  lastError: string | null;
+};
+
+/** The IdP that provisions people over SCIM, when a token is active or rotating; `null` when nothing syncs. */
+export function useScimSource(): ScimSource | null {
+  const scim = useQuery({ ...withQueryFn(directoryScimStatusOptions()), retry: false });
+  const token =
+    scim.data?.tokens.find((item) => item.state === "active") ??
+    scim.data?.tokens.find((item) => item.state === "rotating");
+  if (!scim.data || !token) return null;
+  return {
+    provider: providerName(token.label),
+    label: token.label,
+    healthy: scim.data.healthy,
+    lastSyncAt: scim.data.last_request_at,
+    lastError: scim.data.last_error,
+  };
 }
 
 /** "SCIM · support-ai" for synced groups, "Manual" otherwise. */

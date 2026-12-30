@@ -49,22 +49,71 @@ const PATH = "/i/$instance/chat/$kind/$componentId/$sessionId";
 
 describe("ChatPage", () => {
   it("shows the session list, the paused run and an inline approval", async () => {
+    const user = userEvent.setup();
     renderPage(ChatPage, { path: PATH, url: SESSION_URL });
     const sessions = await screen.findByRole("navigation", { name: "Sessions for support-triage" });
-    expect(within(sessions).getByText("Refund for order 4471")).toBeInTheDocument();
+    const current = within(sessions).getByRole("button", { name: /Refund for order 4471/ });
+    expect(current).toHaveAttribute("aria-current", "page");
+    // The paused session says so; rows show the time only, not who started them.
+    expect(within(current).getByText("Paused")).toBeInTheDocument();
+    expect(within(sessions).queryByText(/cust_8812/)).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "New session" })).toBeInTheDocument();
 
     const run = await screen.findByRole("article", { name: "Run run_9f2c41" });
-    expect(within(run).getByText("PAUSED")).toBeInTheDocument();
+    expect(within(run).getByText("Paused")).toBeInTheDocument();
     expect(within(run).getAllByText("refund_customer").length).toBeGreaterThan(0);
+    expect(within(run).getByText("Awaiting approval")).toBeInTheDocument();
     expect(screen.getByText("Please refund 49 for cus_8812")).toBeInTheDocument();
+    // A paused run keeps its actions; Copy and Retry are icon buttons with names.
+    const actions = within(run).getByRole("toolbar", { name: "Run actions" });
+    expect(within(actions).getByRole("button", { name: "Copy response" })).toBeInTheDocument();
+    expect(within(actions).getByRole("button", { name: "Fork session" })).toBeInTheDocument();
+    expect(within(actions).getByRole("link", { name: "View trace" })).toHaveAttribute(
+      "href",
+      "/i/prod-agentos/traces?run_id=run_9f2c41",
+    );
 
     const approval = await screen.findByRole("region", { name: "Approval required for refund_customer" });
-    expect(within(approval).getByLabelText("tool_args")).toHaveTextContent('"amount": 49');
-    expect(within(approval).getByText(/Shown because you hold/)).toHaveTextContent(
+    expect(within(approval).getByLabelText("Tool arguments")).toHaveTextContent('"amount": 49');
+    expect(within(approval).getByText(/^Requested /)).toBeInTheDocument();
+    expect(within(approval).getByRole("button", { name: "Approve refund" })).toBeInTheDocument();
+    expect(within(approval).getByRole("button", { name: "Reject" })).toBeInTheDocument();
+    expect(within(approval).getByRole("button", { name: "Edit arguments" })).toBeInTheDocument();
+    await user.click(within(approval).getByRole("button", { name: "Why you can approve this" }));
+    expect(await screen.findByText(/You can approve because you hold/)).toHaveTextContent(
       "approvals:write on prod-agentos",
     );
     expect(screen.getByRole("textbox", { name: "Message Support triage" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Mention member" })).toBeDisabled();
+  });
+
+  it("labels the session details and splits the tokens in a tooltip", async () => {
+    server.use(
+      http.get(`${GATEWAY}/sessions/:session`, () =>
+        HttpResponse.json({
+          session_id: "ses_7f3a91c2",
+          session_name: "Refund for order 4471",
+          session_state: { status: "paused", order_id: "4471" },
+          user_id: "cust_8812",
+          agent_id: "support-triage",
+          metrics: { input_tokens: 1648, output_tokens: 458, total_tokens: 2106 },
+          created_at: "2026-11-01T10:41:00Z",
+        }),
+      ),
+    );
+    const user = userEvent.setup();
+    renderPage(ChatPage, { path: PATH, url: SESSION_URL });
+    const rail = await screen.findByRole("complementary", { name: "Session" });
+    for (const label of ["Session ID", "User ID", "Started", "Runs", "Tokens"])
+      expect(within(rail).getByText(label)).toBeInTheDocument();
+    expect(within(rail).getByText("ses_7f3a91c2")).toBeInTheDocument();
+    const tokens = within(rail).getByText("2,106");
+    expect(tokens).toHaveTextContent("1,648 input, 458 output");
+    await user.hover(tokens);
+    expect(await screen.findByRole("tooltip")).toHaveTextContent("1,648 input, 458 output");
+    expect(within(rail).getByRole("heading", { name: "Session state" })).toBeInTheDocument();
+    expect(within(rail).getByRole("button", { name: "Rename session" })).toBeInTheDocument();
+    expect(within(rail).getByRole("button", { name: "Delete session" })).toBeInTheDocument();
   });
 
   it("approves with edited arguments through the control plane, then streams the continuation", async () => {
@@ -115,15 +164,15 @@ data: ${JSON.stringify(event)}
     const user = userEvent.setup();
     renderPage(ChatPage, { path: PATH, url: SESSION_URL });
     const approval = await screen.findByRole("region", { name: "Approval required for refund_customer" });
-    await user.click(within(approval).getByRole("button", { name: "Edit args" }));
-    const editor = within(approval).getByLabelText("tool_args (JSON)");
+    await user.click(within(approval).getByRole("button", { name: "Edit arguments" }));
+    const editor = within(approval).getByLabelText("Tool arguments (JSON)");
     await user.clear(editor);
     await user.click(editor);
     await user.paste('{"customer_id": "cus_8812", "amount": 45, "reason": "requested in chat"}');
     await user.click(within(approval).getByRole("button", { name: "Approve with edits" }));
     expect(await screen.findByText("Refunded 45.00 to cus_8812.")).toBeInTheDocument();
     expect(
-      within(screen.getByRole("article", { name: "Run run_9f2c41" })).getByText("COMPLETED"),
+      within(screen.getByRole("article", { name: "Run run_9f2c41" })).getByText("Completed"),
     ).toBeInTheDocument();
     await waitFor(() => {
       expect(resumes).toEqual(["session_id=ses_7f3a91c2"]);
@@ -156,7 +205,7 @@ data: ${JSON.stringify(event)}
     expect(
       within(approval).getByText("Waiting for someone with approvals:write on prod-agentos."),
     ).toBeInTheDocument();
-    expect(within(approval).queryByRole("button", { name: "Approve" })).not.toBeInTheDocument();
+    expect(within(approval).queryByRole("button", { name: /^Approve/ })).not.toBeInTheDocument();
   });
 
   it("shows a coding agent's harness and its tool calls as cards", async () => {

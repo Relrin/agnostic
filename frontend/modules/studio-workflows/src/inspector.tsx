@@ -1,8 +1,8 @@
 // The inspector: the selected node's settings (or the workflow's, with nothing selected). Fields come from the
 // workflow schema per node type and reuse the Studio form controls on a node-scoped form context; the executor,
-// CEL fields and human review have their own editors. Human review shows only what the node type supports. The Runs
-// tab lists the step's latest results, Output shows what the step did in the Playground's test run, and Code shows
-// the step's lines of the workflow's code.
+// CEL fields and human review have their own editors. Human review shows only what the node type supports. Output
+// shows what the step did in the latest test run (and freezes it), Logs its timestamped lines, Code the step's lines
+// of the workflow's code with their file and line range, and Runs the step's latest results from real runs.
 import { studioStepRunsOptions } from "@agnostic/api";
 import { withQueryFn } from "@agnostic/core";
 import {
@@ -23,21 +23,25 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
   EmptyState,
+  FrozenBadge,
   NODE_COLORS,
   Tabs,
   TabsContent,
   TabsList,
   TabsTrigger,
   WorkflowGlyph,
+  stepKindLabel,
 } from "@agnostic/ui";
 import { useQuery } from "@tanstack/react-query";
-import { Copy, Layers, Trash2, Ungroup } from "lucide-react";
+import { Copy, Layers, Play, Trash2, Ungroup, X } from "lucide-react";
 import { forwardRef, useMemo } from "react";
 
 import { CelField, type CelContext } from "./cel-field";
 import { useBuilderContext } from "./context";
 import { useBuilder } from "./history";
-import { seconds, type StepResult } from "./run-test";
+import { FreezeBar } from "./nodes";
+import { clock, seconds, type StepResult } from "./run-test";
+import { cantRunAlone, useStepTools } from "./step-tools";
 import { executorLabel, kindLabel, type ExecutorOption, type WorkflowSchema } from "./schema";
 import {
   CONTAINERS,
@@ -95,6 +99,7 @@ export type InspectorProps = {
   results: ReadonlyMap<string, StepResult>;
   /** Show the code view at the selected step. */
   onOpenCode: () => void;
+  onClose: () => void;
 };
 
 export const Inspector = forwardRef<HTMLElement, InspectorProps>(function Inspector(props, ref) {
@@ -112,7 +117,10 @@ export const Inspector = forwardRef<HTMLElement, InspectorProps>(function Inspec
         <NodeInspector {...props} path={selected} node={node} />
       ) : props.workflowForm.ctx ? (
         <div className="flex flex-col gap-3 p-4">
-          <h2 className="text-[15px] font-semibold">Workflow settings</h2>
+          <div className="flex items-center gap-2">
+            <h2 className="flex-1 text-[16px] font-medium">Workflow settings</h2>
+            <CloseButton onClose={props.onClose} />
+          </div>
           <p className="text-[12px] text-fg-muted">Select a step on the canvas to edit it.</p>
           <ConfigForm
             sections={props.workflowForm.sections}
@@ -139,6 +147,7 @@ function NodeInspector({
   onFocusPath,
   results,
   onOpenCode,
+  onClose,
 }: InspectorProps & { path: string; node: WorkflowNode }) {
   const { doc, actions, readOnly, store } = useBuilderContext();
   const type = nodeType(node);
@@ -171,31 +180,33 @@ function NodeInspector({
       <div className="flex items-center gap-2">
         <WorkflowGlyph type={type} executor={executorOf(node)?.kind} size={22} />
         <span
-          className="rounded-type px-1.5 py-0.5 font-mono text-[10.5px] uppercase"
+          className="rounded-[4px] px-2 py-px text-[12px] leading-[18px] font-medium"
           style={{ color, backgroundColor: `color-mix(in srgb, ${color} 14%, transparent)` }}
         >
-          {type}
+          {stepKindLabel(type, executorOf(node)?.kind)}
         </span>
-        <span className="text-[11.5px] text-fg-muted">{`step ${String(position)} of ${String(order.length)}`}</span>
+        <span className="text-[12px] text-fg-muted">{`Step ${String(position)} of ${String(order.length)}`}</span>
         <span className="flex-1" />
         <NodeMenu path={path} type={type} />
+        <CloseButton onClose={onClose} />
       </div>
-      <h2 className="truncate text-[16px] font-semibold">{nodeName(node) || "Untitled"}</h2>
+      <div className="flex items-center gap-2">
+        <h2 className="min-w-0 flex-1 truncate text-[16px] font-medium">{nodeName(node) || "Untitled"}</h2>
+        {results.get(nodeName(node))?.frozen && <FrozenBadge />}
+        <RunAloneButton path={path} node={node} />
+      </div>
       <Tabs defaultValue="settings">
         <TabsList variant="underline">
-          <TabsTrigger value="settings">Settings</TabsTrigger>
+          <TabsTrigger value="settings">Parameters</TabsTrigger>
           <TabsTrigger value="output">Output</TabsTrigger>
-          <TabsTrigger value="runs">Runs</TabsTrigger>
+          <TabsTrigger value="logs">Logs</TabsTrigger>
           <TabsTrigger value="code">Code</TabsTrigger>
+          <TabsTrigger value="runs">Runs</TabsTrigger>
         </TabsList>
         <TabsContent value="settings" className="flex flex-col gap-4 pt-3">
           {schema.sections[type].map((section) => (
             <section key={section.id} aria-label={section.label} className="flex flex-col gap-3">
-              {section.id !== "settings" && (
-                <h3 className="font-mono text-[10.5px] tracking-wide text-fg-muted uppercase">
-                  {section.label}
-                </h3>
-              )}
+              {section.id !== "settings" && <h3 className="eyebrow">{section.label}</h3>}
               {section.id === "executor" ? (
                 <ExecutorPicker path={path} node={node} executors={executors} />
               ) : section.id === "review" ? (
@@ -239,7 +250,10 @@ function NodeInspector({
           {type === "Router" && <Choices path={path} node={node} />}
         </TabsContent>
         <TabsContent value="output" className="pt-3">
-          <StepOutput result={results.get(nodeName(node))} />
+          <StepOutput step={nodeName(node)} result={results.get(nodeName(node))} />
+        </TabsContent>
+        <TabsContent value="logs" className="pt-3">
+          <StepLogs step={nodeName(node)} result={results.get(nodeName(node))} />
         </TabsContent>
         <TabsContent value="runs" className="pt-3">
           <StepRuns instance={instance} componentId={componentId} step={nodeName(node)} />
@@ -438,7 +452,7 @@ function Choices({ path, node }: { path: string; node: WorkflowNode }) {
   const choices = children(node, "choices");
   return (
     <section aria-label="Choices" className="flex flex-col gap-2">
-      <h3 className="font-mono text-[10.5px] tracking-wide text-fg-muted uppercase">Choices</h3>
+      <h3 className="eyebrow">Choices</h3>
       <ul className="flex flex-col gap-1">
         {choices.map((choice, index) => {
           const type = nodeType(choice);
@@ -527,8 +541,8 @@ const OUTPUT_STATUS: Record<StepResult["status"], string> = {
   skipped: "Skipped",
 };
 
-/** What the step did in the Playground's latest test run. */
-function StepOutput({ result }: { result: StepResult | undefined }) {
+/** What the step did in the latest test run, or the output it reuses while frozen. */
+function StepOutput({ step, result }: { step: string; result: StepResult | undefined }) {
   if (!result) {
     return (
       <EmptyState title="Not in a test run yet">
@@ -554,7 +568,70 @@ function StepOutput({ result }: { result: StepResult | undefined }) {
       {result.tools.length > 0 && (
         <span className="font-mono text-[11.5px] text-fg-muted">{`tools · ${result.tools.join(", ")}`}</span>
       )}
+      <FreezeBar step={step} result={result} />
     </div>
+  );
+}
+
+/** The step's timestamped lines from the latest test run. */
+function StepLogs({ step, result }: { step: string; result: StepResult | undefined }) {
+  const tools = useStepTools();
+  const frozen = tools.frozen.get(step);
+  const lines = [
+    ...(result?.logs ?? []),
+    ...(frozen?.frozen_at
+      ? [{ at: new Date(frozen.frozen_at).getTime(), text: "frozen: reuses this output" }]
+      : []),
+  ].sort((a, b) => a.at - b.at);
+  if (lines.length === 0) {
+    return (
+      <p className="m-0 text-[12.5px] text-fg-muted">
+        No logs. This step wasn&apos;t reached in the current test run.
+      </p>
+    );
+  }
+  return (
+    <ol
+      aria-label={`Logs of ${step}`}
+      className="m-0 flex list-none flex-col gap-1 p-0 font-mono text-[12px]"
+    >
+      {lines.map((line, index) => (
+        <li key={`${String(line.at)}-${String(index)}`} className="flex gap-3">
+          <span className="shrink-0 text-fg-muted">{clock(line.at)}</span>
+          <span className="min-w-0 break-words text-fg-prose">{line.text}</span>
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+function CloseButton({ onClose }: { onClose: () => void }) {
+  return (
+    <Button variant="icon" size="28" aria-label="Close inspector" onClick={onClose}>
+      <X aria-hidden />
+    </Button>
+  );
+}
+
+/** ▶ next to the step's name: run it on its own. */
+function RunAloneButton({ path, node }: { path: string; node: WorkflowNode }) {
+  const tools = useStepTools();
+  if (!tools.canRun || nodeType(node) !== "Step") return null;
+  const why = cantRunAlone(node);
+  const name = nodeName(node) || "the step";
+  return (
+    <Button
+      variant="outline"
+      size="28"
+      disabled={Boolean(why)}
+      title={why ?? `Run ${name} on its own`}
+      onClick={() => {
+        tools.runAlone(path);
+      }}
+    >
+      <Play aria-hidden className="fill-current" />
+      Run step
+    </Button>
   );
 }
 
@@ -566,11 +643,18 @@ function StepCode({ path, onOpenCode }: { path: string; onOpenCode: () => void }
   const lines = code && span ? code.split("\n").slice(span.line - 1, span.end_line) : undefined;
   return (
     <>
-      {lines ? (
-        <CodeBlock
-          title={`${doc.code?.filename ?? "workflow.py"} · L${String(span?.line ?? 0)}–${String(span?.end_line ?? 0)}`}
-          code={dedent(lines).join("\n")}
-        />
+      {lines && span ? (
+        <>
+          <p className="m-0 flex flex-wrap items-center gap-x-2 text-[12px] text-fg-muted">
+            <span className="font-mono text-fg-secondary">{doc.code?.filename ?? "workflow.py"}</span>
+            <span>
+              {span.line === span.end_line
+                ? `Line ${String(span.line)}`
+                : `Lines ${String(span.line)}–${String(span.end_line)}`}
+            </span>
+          </p>
+          <CodeBlock code={dedent(lines).join("\n")} />
+        </>
       ) : (
         <p className="m-0 text-[12px] text-fg-muted">The code for this step shows once it's generated.</p>
       )}

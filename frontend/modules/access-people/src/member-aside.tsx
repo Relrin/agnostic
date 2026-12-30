@@ -1,5 +1,7 @@
 // The member aside: org role, effective access by instance (through groups or direct, with expiry), adding a direct
 // role or explicit scopes, temporary access, "Check a permission" with its explanation, and removing the person.
+// Changing the org role and removing direct grants are staged: nothing is sent until "Save access", so a slip on a
+// production grant can still be undone with Cancel.
 import {
   accessCreateBindingMutation,
   accessDeleteBindingMutation,
@@ -24,34 +26,32 @@ import {
   withQueryFn,
 } from "@agnostic/core";
 import {
-  Avatar,
   Badge,
   Button,
   Callout,
+  DetailAside,
   Dialog,
   DialogContent,
   DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle,
-  EnvBadge,
   Field,
   Input,
+  NativeSelect,
   Select,
   SelectContent,
   SelectItem,
   SelectTrigger,
   SelectValue,
-  Sheet,
-  SheetContent,
-  SheetDescription,
-  SheetTitle,
+  cn,
   toast,
 } from "@agnostic/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { CircleCheck, CircleX } from "lucide-react";
-import { useId, useState, type ReactNode, type SubmitEvent } from "react";
+import { CircleCheck, CircleX, Lock, X } from "lucide-react";
+import { useEffect, useId, useRef, useState, type ReactNode, type SubmitEvent } from "react";
 
+import { InstanceHeading } from "./access-text";
 import { ConfirmDialog } from "./confirm-dialog";
 import { GrantFields, draftGrant, draftReady, emptyDraft, type GrantDraft } from "./grant-fields";
 import {
@@ -75,7 +75,7 @@ function Section({ title, action, children }: { title: string; action?: ReactNod
   return (
     <section aria-labelledby={id} className="flex flex-col gap-2">
       <div className="flex items-center justify-between gap-2">
-        <h3 id={id} className="text-[13.5px] font-semibold">
+        <h3 id={id} className="text-[14px] font-medium">
           {title}
         </h3>
         {action}
@@ -85,35 +85,49 @@ function Section({ title, action, children }: { title: string; action?: ReactNod
   );
 }
 
+/** Link-styled inline button: links read as underlined text, not a separate colour. */
+const INLINE_LINK =
+  "cursor-pointer text-fg underline decoration-[rgb(236_237_239/0.32)] underline-offset-3 hover:text-white";
+
 function GrantLine({
   grant,
   member,
   canBind,
+  removed,
   onRemove,
+  onUndo,
   onOpenGroup,
 }: {
   grant: Grant;
   member: MemberOut;
   canBind: boolean;
+  /** Staged for removal on "Save access". */
+  removed: boolean;
   onRemove: (bindingId: string) => void;
+  onUndo: (bindingId: string) => void;
   onOpenGroup: (groupId: string) => void;
 }) {
   const ends = endsLabel(grant.binding?.expires_at);
   const scoped = grant.binding !== null && grant.binding.role_id === null;
+  const removable = canBind && grant.binding !== null && !grant.via;
   return (
-    <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px]">
-      {grant.color && (
-        <span aria-hidden className="size-2 shrink-0 rounded-full" style={{ backgroundColor: grant.color }} />
-      )}
-      <span className={scoped ? "font-mono text-[12.5px]" : "font-semibold"}>{grant.name}</span>
+    <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1 text-[13px]">
+      <span
+        className={cn(
+          scoped ? "font-mono text-[12px]" : "font-medium",
+          removed && "text-fg-muted line-through",
+        )}
+      >
+        {grant.name}
+      </span>
       {grant.key === "full" ? (
-        <span className="text-[12.5px] text-fg-muted">as {ORG_ROLE_LABELS[member.org_role]}</span>
+        <span className="text-fg-muted">as {ORG_ROLE_LABELS[member.org_role]}</span>
       ) : grant.via ? (
-        <span className="text-[12.5px] text-fg-muted">
+        <span className="text-fg-muted">
           via{" "}
           <button
             type="button"
-            className="cursor-pointer text-info hover:text-info-hover hover:underline"
+            className={INLINE_LINK}
             onClick={() => {
               if (grant.via) onOpenGroup(grant.via.id);
             }}
@@ -122,23 +136,38 @@ function GrantLine({
           </button>
         </span>
       ) : (
-        <span className="text-[12.5px] text-fg-muted">Direct</span>
+        <span className="text-fg-muted">{removed ? "Removed on save" : "Direct"}</span>
       )}
-      {grant.instanceId === null && grant.key !== "full" && <Badge tone="outline">all instances</Badge>}
+      {grant.instanceId === null && grant.key !== "full" && (
+        <span className="text-[12px] text-fg-muted">all instances</span>
+      )}
       {ends && <span className="text-[12px] text-warning">{ends}</span>}
-      {canBind && grant.binding && !grant.via && (
-        <Button
-          className="ml-auto"
-          size="28"
-          variant="destructive-text"
-          aria-label={`Remove ${grant.name} from ${member.display_name}`}
-          onClick={() => {
-            if (grant.binding) onRemove(grant.binding.id);
-          }}
-        >
-          Remove
-        </Button>
-      )}
+      {removable &&
+        (removed ? (
+          <Button
+            className="ml-auto"
+            size="28"
+            variant="ghost"
+            aria-label={`Keep ${grant.name} for ${member.display_name}`}
+            onClick={() => {
+              if (grant.binding) onUndo(grant.binding.id);
+            }}
+          >
+            Undo
+          </Button>
+        ) : (
+          <Button
+            className="ml-auto"
+            size="28"
+            variant="destructive-text"
+            aria-label={`Remove ${grant.name} from ${member.display_name}`}
+            onClick={() => {
+              if (grant.binding) onRemove(grant.binding.id);
+            }}
+          >
+            Remove
+          </Button>
+        ))}
     </div>
   );
 }
@@ -671,85 +700,155 @@ export function MemberAside({
   member,
   directory,
   go,
+  onClose,
+  onRemoved,
+  focusHeading,
+  onFocused,
 }: {
   member: MemberOut;
   directory: Directory;
   go: (next: Partial<PeopleSearch>) => void;
+  /** Absent when the aside shows the default member, which there's nothing to close back to. */
+  onClose?: (() => void) | undefined;
+  onRemoved: () => void;
+  /** Move focus to the heading on mount (the aside before it went away while focus was inside). */
+  focusHeading: boolean;
+  onFocused: () => void;
 }) {
   const client = useQueryClient();
   const me = useMe();
   const canWrite = useCan("org:members:write").allowed === true;
   const canBind = useCan("org:roles:write").allowed === true;
+  const heading = useRef<HTMLHeadingElement>(null);
   const [adding, setAdding] = useState(false);
   const [temporary, setTemporary] = useState(false);
   const [removing, setRemoving] = useState(false);
-  const close = () => {
-    go({ member: undefined });
-  };
+  // The staged edits. The aside is keyed by member, so picking someone else starts from a clean draft.
+  const [orgRole, setOrgRole] = useState<OrgRole>(member.org_role);
+  const [removedIds, setRemovedIds] = useState<string[]>([]);
   const refresh = () => refreshDirectory(client);
-  const updateRole = useMutation({ ...membersUpdateMemberMutation(), onSuccess: refresh });
+
+  useEffect(() => {
+    if (!focusHeading) return;
+    heading.current?.focus();
+    onFocused();
+  }, [focusHeading, onFocused]);
+
+  const updateRole = useMutation(membersUpdateMemberMutation());
+  const deleteBinding = useMutation(accessDeleteBindingMutation());
+  // A binding staged for removal may already be gone (removed elsewhere, or by a save that half failed).
+  const staged = removedIds.filter((id) => directory.allBindings.some((binding) => binding.id === id));
+  const dirty = orgRole !== member.org_role || staged.length > 0;
+  const save = useMutation({
+    mutationFn: async () => {
+      if (orgRole !== member.org_role)
+        await updateRole.mutateAsync({ path: { user_id: member.user_id }, body: { org_role: orgRole } });
+      for (const id of staged) await deleteBinding.mutateAsync({ path: { binding_id: id } });
+    },
+    onSuccess: () => {
+      toast.success(`Saved access for ${member.display_name}`);
+      setRemovedIds([]);
+    },
+    onSettled: refresh,
+  });
+  const cancel = () => {
+    setOrgRole(member.org_role);
+    setRemovedIds([]);
+    save.reset();
+  };
   const remove = useMutation({
     ...membersRemoveMemberMutation(),
     onSuccess: async () => {
       toast.success(`Removed ${member.display_name} from the org`);
       setRemoving(false);
-      close();
+      onRemoved();
       await refresh();
     },
   });
-  const deleteBinding = useMutation({ ...accessDeleteBindingMutation(), onSuccess: refresh });
   const grants = effectiveGrants(member, directory.allBindings, directory.allRoles, directory.explicitOnly);
   const groups = memberGroups(member);
   const isolated = directory.allInstances.filter((instance) => instance.user_isolation === true);
-  const error = updateRole.error ?? remove.error ?? deleteBinding.error;
+  const error = save.error ?? remove.error;
   const orgRoles: OrgRole[] =
     me.data?.org_role === "owner" ? ["member", "administrator", "owner"] : ["member", "administrator"];
   const openGroup = (groupId: string) => {
     go({ tab: "groups", group: groupId, member: undefined });
   };
+  const canRemove = canWrite && member.user_id !== me.data?.id;
 
   return (
-    <Sheet
-      open
-      onOpenChange={(open) => {
-        if (!open) close();
-      }}
-    >
-      <SheetContent className="w-[min(520px,100%)] overflow-y-auto">
-        <div className="flex items-center gap-3 pr-8">
-          <Avatar id={member.user_id} name={member.display_name} size={40} />
-          <div className="flex min-w-0 flex-col">
-            <SheetTitle className="text-[16px] font-semibold">{member.display_name}</SheetTitle>
-            <SheetDescription className="text-[12.5px] text-fg-secondary">
-              {member.email} · joined {formatDate(member.joined_at, { day: false })} through{" "}
-              {member.joined_via}
-            </SheetDescription>
+    <DetailAside
+      label={`${member.display_name} access details`}
+      header={
+        <div className="flex items-start gap-3">
+          <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+            <h2 ref={heading} tabIndex={-1} className="text-[16px] font-medium break-words">
+              {member.display_name}
+            </h2>
+            <span className="truncate text-[13px] text-fg-secondary">{member.email}</span>
+            <span className="text-[12px] text-fg-muted">
+              Joined {formatDate(member.joined_at, { day: false })} through {member.joined_via}
+            </span>
           </div>
+          {onClose && (
+            <Button variant="icon" size="32" aria-label="Close details" onClick={onClose}>
+              <X aria-hidden />
+            </Button>
+          )}
         </div>
-
+      }
+      footer={
+        canWrite || canBind ? (
+          <>
+            {canRemove ? (
+              <Button
+                variant="destructive-text"
+                size="32"
+                onClick={() => {
+                  setRemoving(true);
+                }}
+              >
+                Remove from org
+              </Button>
+            ) : (
+              <span />
+            )}
+            <span className="flex gap-2">
+              <Button variant="outline" size="32" disabled={!dirty || save.isPending} onClick={cancel}>
+                Cancel
+              </Button>
+              <Button
+                variant="primary"
+                size="32"
+                disabled={!dirty || save.isPending}
+                onClick={() => {
+                  save.mutate();
+                }}
+              >
+                Save access
+              </Button>
+            </span>
+          </>
+        ) : undefined
+      }
+    >
+      <div className="flex flex-col gap-6">
         <Field label="Org role">
           {({ id }) => (
-            <Select
-              value={member.org_role}
-              disabled={!canWrite || updateRole.isPending || !orgRoles.includes(member.org_role)}
-              onValueChange={(value) => {
-                updateRole.mutate({
-                  path: { user_id: member.user_id },
-                  body: { org_role: value as OrgRole },
-                });
+            <NativeSelect
+              id={id}
+              value={orgRole}
+              disabled={!canWrite || save.isPending || !orgRoles.includes(member.org_role)}
+              onChange={(event) => {
+                setOrgRole(event.target.value as OrgRole);
               }}
             >
-              <SelectTrigger id={id}>
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {(["member", "administrator", "owner"] as const).map((role) => (
-                  <SelectItem key={role} value={role} disabled={!orgRoles.includes(role)}>
-                    {ORG_ROLE_LABELS[role]}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+              {(["member", "administrator", "owner"] as const).map((role) => (
+                <option key={role} value={role} disabled={!orgRoles.includes(role)}>
+                  {ORG_ROLE_LABELS[role]}
+                </option>
+              ))}
+            </NativeSelect>
           )}
         </Field>
 
@@ -777,8 +876,9 @@ export function MemberAside({
           action={
             canBind && !adding ? (
               <Button
-                variant="link"
+                variant="ghost"
                 size="28"
+                className="text-fg"
                 onClick={() => {
                   setAdding(true);
                 }}
@@ -789,35 +889,39 @@ export function MemberAside({
           }
         >
           {hasFullAccess(member, directory.explicitOnly) && (
-            <p className="text-[12.5px] text-fg-secondary">
+            <p className="text-[13px] text-fg-secondary">
               {ORG_ROLE_LABELS[member.org_role]}s have Full access on every instance unless the org requires
               explicit bindings.
             </p>
           )}
-          <ul className="flex flex-col divide-y divide-divider-row rounded-tile border border-border">
+          <ul className="flex flex-col divide-y divide-border-subtle rounded-card border border-border-subtle bg-surface">
             {directory.allInstances.map((instance) => {
               const here = grantsOn(grants, instance.id);
               return (
                 <li
                   key={instance.id}
                   aria-label={`Access on ${instance.slug}`}
-                  className="flex flex-col gap-1.5 px-3 py-2.5"
+                  className={cn(
+                    "flex gap-1 p-3",
+                    here.length === 0 ? "items-center justify-between" : "flex-col",
+                  )}
                 >
-                  <div className="flex items-center gap-2 text-[13px]">
-                    <span className="font-mono">{instance.slug}</span>
-                    <EnvBadge env={instance.env_tag} />
-                  </div>
+                  <InstanceHeading instance={instance} muted={here.length === 0} />
                   {here.length === 0 ? (
-                    <span className="text-[12.5px] text-fg-muted">No access</span>
+                    <span className="text-[13px] text-fg-muted">No access</span>
                   ) : (
                     here.map((grant) => (
                       <GrantLine
                         key={grant.key}
                         grant={grant}
                         member={member}
-                        canBind={canBind}
+                        canBind={canBind && !save.isPending}
+                        removed={grant.binding !== null && staged.includes(grant.binding.id)}
                         onRemove={(bindingId) => {
-                          deleteBinding.mutate({ path: { binding_id: bindingId } });
+                          setRemovedIds((ids) => [...ids, bindingId]);
+                        }}
+                        onUndo={(bindingId) => {
+                          setRemovedIds((ids) => ids.filter((id) => id !== bindingId));
                         }}
                         onOpenGroup={openGroup}
                       />
@@ -827,6 +931,12 @@ export function MemberAside({
               );
             })}
           </ul>
+          {isolated.length > 0 && (
+            <p className="flex gap-2 text-[13px] text-fg-secondary">
+              <Lock aria-hidden className="mt-0.5 size-4 shrink-0" strokeWidth={1.5} />
+              {isolationText(member, isolated)}
+            </p>
+          )}
           {adding && (
             <AddDirectRole
               member={member}
@@ -852,42 +962,28 @@ export function MemberAside({
 
         <CheckPermission member={member} instances={directory.allInstances} />
 
-        {isolated.length > 0 && <Callout tone="info">{isolationText(member, isolated)}</Callout>}
         {error && <Callout tone="danger">{describeError(error).reason}</Callout>}
-
-        {canWrite && member.user_id !== me.data?.id && (
-          <div className="mt-auto flex justify-start border-t border-border-subtle pt-4">
-            <Button
-              variant="destructive-text"
-              onClick={() => {
-                setRemoving(true);
-              }}
-            >
-              Remove from org
-            </Button>
-          </div>
-        )}
-        {temporary && (
-          <TemporaryAccessDialog
-            member={member}
-            directory={directory}
-            open={temporary}
-            onOpenChange={setTemporary}
-          />
-        )}
-        <ConfirmDialog
-          open={removing}
-          onOpenChange={setRemoving}
-          title={`Remove ${member.display_name} from the org?`}
-          confirmLabel="Remove from org"
-          pending={remove.isPending}
-          onConfirm={() => {
-            remove.mutate({ path: { user_id: member.user_id } });
-          }}
-        >
-          They're signed out everywhere and lose every role binding, direct or through a group.
-        </ConfirmDialog>
-      </SheetContent>
-    </Sheet>
+      </div>
+      {temporary && (
+        <TemporaryAccessDialog
+          member={member}
+          directory={directory}
+          open={temporary}
+          onOpenChange={setTemporary}
+        />
+      )}
+      <ConfirmDialog
+        open={removing}
+        onOpenChange={setRemoving}
+        title={`Remove ${member.display_name} from the org?`}
+        confirmLabel="Remove from org"
+        pending={remove.isPending}
+        onConfirm={() => {
+          remove.mutate({ path: { user_id: member.user_id } });
+        }}
+      >
+        They're signed out everywhere and lose every role binding, direct or through a group.
+      </ConfirmDialog>
+    </DetailAside>
   );
 }

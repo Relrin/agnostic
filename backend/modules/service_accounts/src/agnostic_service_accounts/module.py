@@ -19,7 +19,7 @@ from agnostic_service_accounts.settings import ServiceAccountsSettings
 
 class ServiceAccountsModule(BaseModule):
     name = "service_accounts"
-    version = "0.4.1"
+    version = "0.4.2"
     depends_on = ("access", "audit", "identity", "instances")
 
     def settings_model(self) -> type[BaseSettings] | None:

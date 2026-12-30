@@ -195,9 +195,7 @@ export function CodingAgentSection({ ctx }: { ctx: FormContext }) {
         ))}
         {nested.length > 0 && (
           <fieldset className="flex flex-col gap-4 border-t border-border-subtle pt-3">
-            <legend className="pr-2 font-mono text-[11px] tracking-[0.04em] text-fg-muted uppercase">
-              Sandbox
-            </legend>
+            <legend className="pr-2 text-[12px] font-medium text-fg-muted">Sandbox</legend>
             {nested.map((field) => (
               <CodingFieldControl key={field.path.join(".")} field={field} marker={marker} ctx={ctx} />
             ))}

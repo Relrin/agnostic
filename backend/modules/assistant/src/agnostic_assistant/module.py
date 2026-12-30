@@ -32,7 +32,7 @@ log = get_logger(__name__)
 
 class AssistantModule(BaseModule):
     name = "assistant"
-    version = "0.4.1"
+    version = "0.4.2"
     depends_on = ("access", "audit", "identity", "instances", "gateway")
 
     def settings_model(self) -> type[BaseSettings] | None:

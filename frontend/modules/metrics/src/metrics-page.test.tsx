@@ -8,7 +8,7 @@ import {
   renderPage,
 } from "@agnostic/testing";
 import { TooltipProvider } from "@agnostic/ui";
-import { screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { setupServer } from "msw/node";
@@ -43,7 +43,7 @@ describe("MetricsPage", () => {
     renderPage(MetricsPage, { path: "/i/$instance/metrics", url: "/i/prod-agentos/metrics" });
     const totals = await screen.findByRole("region", { name: "Totals" });
     expect(await within(totals).findByText("4,912")).toBeInTheDocument();
-    expect(within(totals).getByText("2,908 agent · 288 team · 1,716 workflow")).toBeInTheDocument();
+    expect(within(totals).getByText("2,908 agent · 288 agent team · 1,716 workflow")).toBeInTheDocument();
     expect(within(totals).getByText("3.8 runs per session")).toBeInTheDocument();
     // support-triage 26 + 27.5; ticket-router haiku 6.5 + opus 4.5 (gpt has no price yet).
     expect(within(totals).getByText("$64.50")).toBeInTheDocument();
@@ -51,7 +51,15 @@ describe("MetricsPage", () => {
     const table = screen.getByRole("table", { name: "By component" });
     expect(within(table).getByText("+2")).toBeInTheDocument();
     expect(within(table).getByText("≈ $11.00")).toBeInTheDocument();
+    expect(within(table).getByRole("columnheader", { name: "Input tokens" })).toBeInTheDocument();
     expect(screen.getByText(/No price yet for gpt-6.1-sol/)).toBeInTheDocument();
+    // One Models table: usage beside the price inputs.
+    const models = screen.getByRole("table", { name: "Models" });
+    expect(within(models).getByRole("rowheader", { name: "claude-opus-5-5" })).toBeInTheDocument();
+    expect(
+      within(models).getByRole("spinbutton", { name: "claude-opus-5-5 input price" }),
+    ).toBeInTheDocument();
+    expect(screen.getByText("Prices in USD per 1 M tokens")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Export CSV" })).toHaveAttribute(
       "href",
       expect.stringContaining("/metrics/export.csv?from="),
@@ -84,6 +92,26 @@ describe("MetricsPage", () => {
       },
       { timeout: 2_000 },
     );
+  });
+
+  it("picks exact dates from the date-range button", async () => {
+    const user = userEvent.setup();
+    const ranges: string[] = [];
+    server.use(
+      http.get(`${API}/instances/:instance/metrics/summary`, ({ request }) => {
+        ranges.push(new URL(request.url).searchParams.get("from") ?? "");
+        return undefined;
+      }),
+    );
+    renderPage(MetricsPage, { path: "/i/$instance/metrics", url: "/i/prod-agentos/metrics" });
+    await user.click(await screen.findByRole("button", { name: /Date range:/ }));
+    const from = await screen.findByLabelText("From");
+    // Date inputs take a whole value at once; typing digit by digit passes through invalid dates.
+    fireEvent.change(from, { target: { value: "2026-10-01" } });
+    await waitFor(() => {
+      expect(ranges).toContain("2026-10-01");
+    });
+    expect(screen.getByRole("radio", { name: "7 days" })).toHaveAttribute("aria-checked", "false");
   });
 
   it("captions peaks and builds ranges", () => {

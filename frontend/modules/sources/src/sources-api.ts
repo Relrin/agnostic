@@ -69,18 +69,18 @@ export function useRefresh() {
   };
 }
 
-/** The chips on a source card, in the design's order and colors. */
+/** What a source's row says about its state, in order; "danger" ones show as chips. */
 export function chips(
   source: CodeSourceOut,
 ): { label: string; tone: "info" | "warning" | "danger" | "success" | "muted" }[] {
   const found: { label: string; tone: "info" | "warning" | "danger" | "success" | "muted" }[] = [];
   if (source.status === "scanning" || source.status === "setup")
-    found.push({ label: "scanning…", tone: "muted" });
-  if (source.status === "ready") found.push({ label: "scan ready · not syncing yet", tone: "warning" });
-  if (source.status === "failed") found.push({ label: "fetch failed", tone: "danger" });
-  if (source.status === "over_quota") found.push({ label: "over quota", tone: "danger" });
-  if (source.incoming) found.push({ label: `↓ ${String(source.incoming)} incoming`, tone: "info" });
-  if (source.outgoing) found.push({ label: `↑ ${String(source.outgoing)} outgoing`, tone: "warning" });
+    found.push({ label: "Scanning…", tone: "muted" });
+  if (source.status === "ready") found.push({ label: "Scan ready, not syncing yet", tone: "warning" });
+  if (source.status === "failed") found.push({ label: "Fetch failed", tone: "danger" });
+  if (source.status === "over_quota") found.push({ label: "Over quota", tone: "danger" });
+  if (source.incoming) found.push({ label: `${String(source.incoming)} incoming`, tone: "info" });
+  if (source.outgoing) found.push({ label: `${String(source.outgoing)} outgoing`, tone: "warning" });
   if (source.conflicts) {
     found.push({
       label: `${String(source.conflicts)} conflict${source.conflicts === 1 ? "" : "s"}`,
@@ -90,11 +90,11 @@ export function chips(
   if (source.status === "active" && !source.incoming && !source.outgoing && !source.conflicts) {
     const files = source.mappings.reduce((total, mapping) => total + (mapping.count ?? 0), 0);
     found.push({
-      label: source.provider === "local" ? `in sync · ${String(files)} files` : "up to date",
+      label: source.provider === "local" ? `In sync, ${String(files)} files` : "Up to date",
       tone: "success",
     });
   }
-  if (source.auth.endsWith("pull only")) found.push({ label: "read-only", tone: "muted" });
-  if (source.provider === "local" || source.webhook) found.push({ label: "watching", tone: "muted" });
+  if (source.auth.endsWith("pull only")) found.push({ label: "Pull only", tone: "muted" });
+  if (source.provider === "local" || source.webhook) found.push({ label: "Watching", tone: "muted" });
   return found;
 }

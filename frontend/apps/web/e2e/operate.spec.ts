@@ -17,19 +17,25 @@ test("chat: a refund pauses for approval, Maya approves with an edited amount, t
 
   await expect(page).toHaveURL(/\/chat\/agents\/support-triage\/ses_7f3a91c2/);
   const run = page.getByRole("article", { name: "Run run_9f2c41" });
-  await expect(run.getByText("PAUSED")).toBeVisible();
+  await expect(run.getByText("Paused", { exact: true })).toBeVisible();
   await expect(run.getByText("lookup_order")).toBeVisible();
 
   const approval = page.getByRole("region", { name: "Approval required for refund_customer" });
-  await expect(approval.getByText(/Shown because you hold/)).toContainText("approvals:write on prod-agentos");
-  await approval.getByRole("button", { name: "Edit args" }).click();
+  await approval.getByRole("button", { name: "Why you can approve this" }).click();
+  await expect(page.getByText(/You can approve because you hold/)).toContainText(
+    "approvals:write on prod-agentos",
+  );
+  await page.keyboard.press("Escape");
+  await approval.getByRole("button", { name: "Edit arguments" }).click();
   await approval
-    .getByLabel("tool_args (JSON)")
+    .getByLabel("Tool arguments (JSON)")
     .fill('{"customer_id": "cus_8812", "amount": 45, "reason": "requested in chat"}');
   await approval.getByRole("button", { name: "Approve with edits" }).click();
 
   await expect(page.getByText("Done. Refunded 45.00 to cus_8812 (requested in chat).")).toBeVisible();
-  await expect(page.getByRole("article", { name: "Run run_9f2c41" }).getByText("COMPLETED")).toBeVisible();
+  await expect(
+    page.getByRole("article", { name: "Run run_9f2c41" }).getByText("Completed", { exact: true }),
+  ).toBeVisible();
   expect(gateway.decided).toEqual([
     {
       decision: "approve",
@@ -40,7 +46,8 @@ test("chat: a refund pauses for approval, Maya approves with an edited amount, t
   // Sessions shows the run timeline.
   await page.goto("/i/prod-agentos/sessions/ses_7f3a91c2");
   const detail = page.getByRole("complementary", { name: "Session detail" });
-  await expect(detail.getByRole("separator").filter({ hasText: "Run 1" })).toContainText("completed");
+  // The chat tab lists each run with its tool calls.
+  await expect(detail.getByRole("list", { name: "Tool calls in run 1" })).toBeVisible();
   await detail.getByRole("tab", { name: "Runs" }).click();
   await expect(detail.getByText("Completed after 2 tool calls.")).toBeVisible();
 });
@@ -87,7 +94,7 @@ async function expectSendInsideComposer(page: Page) {
   expect(sendBox && composerBox && sendBox.x + sendBox.width <= composerBox.x + composerBox.width).toBe(true);
 }
 
-test("sessions: the Owner sees every user with the isolation callout", async ({ page }) => {
+test("sessions: the Owner sees every user with the isolation note", async ({ page }) => {
   await stubApi(page);
   await stubGateway(page, {
     sessions: [
@@ -97,7 +104,7 @@ test("sessions: the Owner sees every user with the isolation callout", async ({ 
   });
   await page.goto("/i/prod-agentos/sessions");
   await expect(page.getByRole("table", { name: "Sessions" }).getByText("Someone else")).toBeVisible();
-  await expect(page.getByText(/you're seeing all users as Owner/)).toBeVisible();
+  await expect(page.getByText(/as Owner you see all users/)).toBeVisible();
 });
 
 test("sessions: Maya (Operator) sees only her own sessions", async ({ page }) => {
@@ -119,7 +126,7 @@ test("sessions: Maya (Operator) sees only her own sessions", async ({ page }) =>
   const table = page.getByRole("table", { name: "Sessions" });
   await expect(table.getByText("Maya's session")).toBeVisible();
   await expect(table.getByText("Someone else")).toHaveCount(0);
-  await expect(page.getByText(/you're seeing your own sessions/)).toBeVisible();
+  await expect(page.getByText(/you see only your own sessions/)).toBeVisible();
 });
 
 test("⌘K finds a session by pasting its id", async ({ page }) => {

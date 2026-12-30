@@ -64,7 +64,7 @@ export function Callout({ tone = "info", title, action, className, children, ...
     >
       <Icon className={cn("mt-0.5 size-4 shrink-0", style.iconClass)} aria-hidden />
       <div className="flex min-w-0 flex-1 flex-col gap-1">
-        {title && <div className="font-semibold text-fg">{title}</div>}
+        {title && <div className="font-medium text-fg">{title}</div>}
         {children && <div className="text-fg-secondary">{children}</div>}
         {action && <div className="pt-1">{action}</div>}
       </div>

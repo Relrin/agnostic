@@ -74,9 +74,10 @@ describe("TeamEditorPage", () => {
       path: "/i/$instance/studio/teams/$componentId",
       url: "/i/staging-agentos/studio/teams/research-team",
     });
-    await user.click(await screen.findByRole("button", { name: "Rename" }));
+    await user.click(await screen.findByRole("button", { name: "More actions" }));
+    await user.click(await screen.findByRole("menuitem", { name: "Rename" }));
     const dialog = await screen.findByRole("dialog", { name: /^Rename / });
-    expect(within(dialog).getByText(/next version of\s+this team is published/)).toBeInTheDocument();
+    expect(within(dialog).getByText(/next version of\s+this (agent )?team is published/)).toBeInTheDocument();
     const name = within(dialog).getByRole("textbox", { name: "Name" });
     await user.clear(name);
     await user.type(name, "Research desk");

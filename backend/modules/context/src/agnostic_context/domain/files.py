@@ -7,6 +7,7 @@ them: the last write, and who has read the file since.
 from __future__ import annotations
 
 import json
+import unicodedata
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -35,6 +36,45 @@ def normalize(path: str) -> str:
     while cleaned.startswith("./"):
         cleaned = cleaned[2:]
     return cleaned.strip("/")
+
+
+MAX_PATH_CHARS = 1024
+MAX_SEGMENT_CHARS = 255
+FOLDER_MARKER = ".keep"
+"""The empty file the runtime writes inside a new folder (its stores keep files, not directories)."""
+
+
+class UnsafePathError(ValueError):
+    """A path a person typed or uploaded that could leave the folder it names, or that the stores refuse."""
+
+
+def safe_path(*parts: str) -> str:
+    """Join a folder and a name into a path relative to the namespace root.
+
+    Refuses anything that could climb out or that the filesystems' grammar rejects: ``..`` and ``.`` segments,
+    backslashes and control characters. Checked here as well as in the runtime, so a bad path never reaches an
+    instance and the reason reads well.
+    """
+    segments: list[str] = []
+    for part in parts:
+        text = unicodedata.normalize("NFC", part)
+        if any(unicodedata.category(char) == "Cc" for char in text):
+            raise UnsafePathError("Paths can't contain control characters.")
+        if "\\" in text:
+            raise UnsafePathError("Use forward slashes in paths.")
+        # Empty segments (a leading slash, doubled slashes) collapse: every path is relative to the namespace root.
+        for segment in filter(None, text.split("/")):
+            if segment in {".", ".."}:
+                raise UnsafePathError("Paths can't contain '.' or '..' segments.")
+            if len(segment) > MAX_SEGMENT_CHARS:
+                raise UnsafePathError(f"A path segment is longer than {MAX_SEGMENT_CHARS} characters.")
+            segments.append(segment)
+    if not segments:
+        raise UnsafePathError("The path is empty.")
+    joined = "/".join(segments)
+    if len(joined) > MAX_PATH_CHARS:
+        raise UnsafePathError(f"The path is longer than {MAX_PATH_CHARS} characters.")
+    return joined
 
 
 def same_file(left: str, right: str) -> bool:

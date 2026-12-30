@@ -34,17 +34,38 @@ afterAll(() => {
 describe("MemoryPage", () => {
   it("lists users and memories with topic pills and likely duplicates", async () => {
     renderPage(MemoryPage, { path: "/i/$instance/memory", url: "/i/prod-agentos/memory" });
-    expect(await screen.findByRole("heading", { name: "cus_48213" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { level: 1, name: "cus_48213" })).toBeInTheDocument();
+    expect(screen.getByRole("combobox", { name: "Database" })).toHaveValue("agno-postgres");
     expect(
       await screen.findByText(/14 memories · written by support-triage, billing-agent and kb-researcher/),
     ).toBeInTheDocument();
     const list = await screen.findByRole("list", { name: "Memories" });
     expect(within(list).getAllByRole("button")).toHaveLength(8);
     await waitFor(() => {
-      expect(within(list).getAllByText("likely duplicate")).toHaveLength(2);
+      expect(within(list).getAllByText("Likely duplicate")).toHaveLength(2);
     });
     const topics = screen.getByRole("group", { name: "Filter by topic" });
     expect(within(topics).getByRole("button", { name: /billing\s*4/ })).toBeInTheDocument();
+    // The first memory opens beside the list without a click.
+    const editor = await screen.findByRole("complementary", { name: "Edit memory" });
+    expect(within(editor).getByLabelText("Text")).toHaveValue("Prefers email over phone for follow-ups.");
+  });
+
+  it("pairs each merge with the memories it replaces", async () => {
+    const user = userEvent.setup();
+    renderPage(MemoryPage, { path: "/i/$instance/memory", url: "/i/prod-agentos/memory" });
+    await user.click(await screen.findByRole("button", { name: /Optimize memories/ }));
+    const preview = await screen.findByRole("region", { name: "Optimization preview" });
+    expect(within(preview).getByText("Preview: 8 → 2 memories")).toBeInTheDocument();
+    expect(
+      within(preview).getByText(/Merges 4 memories into 2 and drops 4\. Nothing changes until you apply\./),
+    ).toBeInTheDocument();
+    const rows = within(within(preview).getByRole("table", { name: "Merges" })).getAllByRole("row");
+    expect(rows[1]).toHaveTextContent(/Was double-charged on order #4471.*Was charged twice for order #4471/);
+    expect(rows[1]).toHaveTextContent(/waiting for approval/);
+    expect(rows[2]).toHaveTextContent(
+      /Uses the mobile app on Android.*Uses the Android app.*Uses the Android mobile app/,
+    );
   });
 
   it("shows the source input of a memory and previews then applies an optimization", async () => {
@@ -76,7 +97,7 @@ describe("MemoryPage", () => {
     const preview = await screen.findByRole("region", { name: "Optimization preview" });
     expect(within(preview).getByText("Preview: 8 → 1 memories")).toBeInTheDocument();
     expect(applied).toEqual([false]);
-    await user.click(within(preview).getByRole("button", { name: "Apply" }));
+    await user.click(within(preview).getByRole("button", { name: "Apply merges" }));
     await waitFor(() => {
       expect(applied).toEqual([false, true]);
     });
@@ -93,9 +114,10 @@ describe("MemoryPage", () => {
     );
     renderPage(MemoryPage, { path: "/i/$instance/memory", url: "/i/prod-agentos/memory?memory=mem_48213_4" });
     const editor = await screen.findByRole("complementary", { name: "Edit memory" });
-    await user.click(await within(editor).findByRole("button", { name: "Delete" }));
+    await user.click(await within(editor).findByRole("button", { name: "Delete memory" }));
     expect(deleted).toBeUndefined();
-    await user.click(await screen.findByRole("button", { name: "Delete memory" }));
+    const dialog = await screen.findByRole("dialog");
+    await user.click(within(dialog).getByRole("button", { name: "Delete memory" }));
     await waitFor(() => {
       expect(deleted).toBe("mem_48213_4");
     });

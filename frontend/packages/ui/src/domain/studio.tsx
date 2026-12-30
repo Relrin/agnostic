@@ -72,7 +72,7 @@ const GATE_STATE: Record<GateState, { label: string; icon: typeof Ban; className
   off: { label: "Off", icon: CircleOff, className: "bg-surface-hover text-fg-secondary" },
   no_result: { label: "No result", icon: CircleDashed, className: "bg-warning/13 text-warning" },
   would_block: { label: "Would block", icon: Ban, className: "bg-danger/12 text-danger" },
-  passes: { label: "Passes", icon: CircleCheck, className: "bg-accent/12 text-accent" },
+  passes: { label: "Passes", icon: CircleCheck, className: "bg-success/12 text-success" },
 };
 
 function score(value: number): string {
@@ -101,7 +101,7 @@ export function GateResultList({
       aria-label={ariaLabel}
       data-slot="gate-result-list"
       className={cn(
-        "flex flex-col divide-y divide-divider-row rounded-tile border border-border bg-surface",
+        "flex flex-col divide-y divide-border-subtle rounded-card border border-border-subtle bg-surface",
         className,
       )}
     >
@@ -112,7 +112,7 @@ export function GateResultList({
           <li key={row.id} data-state={row.state} className="flex flex-col gap-1 px-3 py-2.5">
             <div className="flex min-w-0 items-center gap-2 text-[13px]">
               <span className="min-w-0 truncate font-medium text-fg">{row.dataset}</span>
-              <span className="shrink-0 font-mono text-[11.5px] text-fg-muted">{row.evalType}</span>
+              <span className="shrink-0 font-mono text-[12px] text-fg-muted">{row.evalType}</span>
               <span className="ml-auto shrink-0 font-mono text-[12px] text-fg-secondary">
                 <span className="sr-only">Minimum average </span>≥ {formatValue(row.minAverage)}
               </span>
@@ -133,7 +133,7 @@ export function GateResultList({
               </span>
               <span
                 className={cn(
-                  "inline-flex w-[92px] shrink-0 items-center justify-center gap-1 rounded-badge px-1.5 py-0.5 text-[11px] font-medium",
+                  "inline-flex w-[96px] shrink-0 items-center justify-center gap-1 rounded-[4px] px-2 py-px text-[12px] font-medium",
                   state.className,
                 )}
               >

@@ -26,6 +26,10 @@ from agnostic_studio.api.schemas import (
     ComponentRowOut,
     CreateIn,
     DiffOut,
+    FormatIn,
+    FormatOut,
+    FreezeStepIn,
+    FrozenStepsOut,
     KindIn,
     KindQuery,
     MetaPatchIn,
@@ -46,6 +50,7 @@ from agnostic_studio.api.schemas import (
     SetCurrentOut,
     StepRunOut,
     StepStatsOut,
+    StepTestRunIn,
     TemplateOut,
     TestRunIn,
     TransformIn,
@@ -64,6 +69,7 @@ from agnostic_studio.application.drafts import Drafts, SaveDraft
 from agnostic_studio.application.promotions import PromoteRequest, Promotions
 from agnostic_studio.application.publishing import Publisher
 from agnostic_studio.application.source import SourceCode
+from agnostic_studio.application.steps import StepRunRequest, WorkflowSteps
 from agnostic_studio.application.testing import DraftRuns, TestRun
 from agnostic_studio.application.validation import Validator
 from agnostic_studio.application.workflows import Workflows
@@ -339,6 +345,13 @@ async def parse_code(
     return ParseOut.of(await source.parse(principal, instance, body.kind, body.code, body.component_id))
 
 
+@router.post("/{instance}/studio/format", summary="Code formatted with ruff, then linted; nothing is stored")
+async def format_code(
+    instance: str, body: FormatIn, principal: FromDishka[Principal], source: FromDishka[SourceCode]
+) -> FormatOut:
+    return FormatOut.of(await source.format(principal, instance, body.kind, body.code, body.component_id))
+
+
 @router.post(
     "/{instance}/studio/transform",
     summary="A form edit applied to existing code, keeping its comments and layout; checked to read back as the edit",
@@ -490,6 +503,75 @@ async def test_run(
         media_type=stream.content_type or "text/event-stream",
         headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
     )
+
+
+STEP = f"{COMPONENT}/steps/{{step}}"
+
+
+@router.post(
+    f"{STEP}/test-runs",
+    response_class=StreamingResponse,
+    summary="Run one workflow step on its own and stream its events (its agent, team or workflow; 501 otherwise)",
+)
+async def step_test_run(
+    instance: str,
+    component_id: str,
+    step: str,
+    body: StepTestRunIn,
+    principal: FromDishka[Principal],
+    steps: FromDishka[WorkflowSteps],
+) -> StreamingResponse:
+    stream = await steps.run(
+        principal,
+        instance,
+        component_id,
+        step,
+        StepRunRequest(version=body.version, message=body.message, session_id=body.session_id),
+    )
+    return StreamingResponse(
+        stream.body,
+        status_code=stream.status,
+        media_type=stream.content_type or "text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
+
+
+@router.get(f"{COMPONENT}/frozen-steps", summary="The draft's frozen steps, with the outputs they reuse")
+async def get_frozen_steps(
+    instance: str,
+    component_id: str,
+    principal: FromDishka[Principal],
+    steps: FromDishka[WorkflowSteps],
+    version: Annotated[int, Query(ge=1)],
+) -> FrozenStepsOut:
+    return FrozenStepsOut.of(version, await steps.frozen(principal, instance, component_id, version))
+
+
+@router.put(f"{STEP}/frozen", summary="Freeze a step's output: a later step run on its own starts from it")
+async def freeze_step(
+    instance: str,
+    component_id: str,
+    step: str,
+    body: FreezeStepIn,
+    principal: FromDishka[Principal],
+    steps: FromDishka[WorkflowSteps],
+) -> FrozenStepsOut:
+    frozen = await steps.freeze(
+        principal, instance, component_id, step, version=body.version, output=body.output, run_id=body.run_id
+    )
+    return FrozenStepsOut.of(body.version, frozen)
+
+
+@router.delete(f"{STEP}/frozen", summary="Unfreeze a step so it runs again")
+async def unfreeze_step(
+    instance: str,
+    component_id: str,
+    step: str,
+    principal: FromDishka[Principal],
+    steps: FromDishka[WorkflowSteps],
+    version: Annotated[int, Query(ge=1)],
+) -> FrozenStepsOut:
+    return FrozenStepsOut.of(version, await steps.unfreeze(principal, instance, component_id, step, version=version))
 
 
 # ---------------------------------------------------------------- org-wide

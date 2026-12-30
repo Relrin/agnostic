@@ -196,11 +196,11 @@ test("sources: the conflict dot, the changes and a conflict kept from the reposi
 
   await page.goto("/i/staging-agentos/studio/sources");
   await expect(page.getByRole("heading", { name: "Code sources" })).toBeVisible();
-  await expect(page.getByRole("img", { name: "1 conflict" })).toBeVisible();
+  await expect(page.getByRole("img", { name: "1 sync conflict" })).toBeVisible();
 
   const card = page.getByRole("list", { name: "Connected sources" }).getByRole("button");
   await expect(card).toHaveAttribute("aria-pressed", "true");
-  await expect(card).toContainText("↓ 1 incoming");
+  await expect(card).toContainText("1 incoming");
   await expect(page.getByText("Becomes draft v9 of ticket-router, next to your draft v8")).toBeVisible();
   await expect(
     page.getByText("Branch studio/support-triage-v4 · PR into main · 1 review from Platform required"),
@@ -208,7 +208,7 @@ test("sources: the conflict dot, the changes and a conflict kept from the reposi
 
   const article = page.getByRole("article", { name: "Conflict on instructions[2]" });
   await expect(article).toContainText("Refunds over $200 need a manager.");
-  await article.getByRole("button", { name: "Keep repo" }).click();
+  await article.getByRole("button", { name: "Keep repo version" }).click();
   await expect(article).toBeHidden();
   expect(resolved).toEqual(["keep_repo"]);
 });
