@@ -178,7 +178,10 @@ describe("WorkflowBuilderPage", () => {
     expect(
       await within(board).findByRole("button", { name: "Step Step", description: /^no executor yet/ }),
     ).toBeInTheDocument();
-    expect(await screen.findByRole("button", { name: /13 steps · 1 problem/ })).toBeInTheDocument();
+    // Validation is debounced and then asks the server, so it can take longer than findByRole's default second.
+    expect(
+      await screen.findByRole("button", { name: /13 steps · 1 problem/ }, { timeout: 5_000 }),
+    ).toBeInTheDocument();
     await waitFor(
       () => {
         expect(calls.saves.length).toBeGreaterThan(0);

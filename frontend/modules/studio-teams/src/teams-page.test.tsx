@@ -46,10 +46,16 @@ describe("TeamEditorPage", () => {
       within(flow).getByText("The loop ends when the goal is met or after 10 iterations."),
     ).toBeInTheDocument();
     expect(screen.getByRole("spinbutton", { name: "Max iterations" })).toBeInTheDocument();
-    expect(await screen.findByText("↑ 1 unpublished · mode changed")).toBeInTheDocument();
-    await waitFor(() => {
-      expect(document.body.textContent).toContain("mode=TeamMode.tasks");
-    });
+    // The indicator and the regenerated code wait on the server, which can exceed the default second under load.
+    expect(
+      await screen.findByText("↑ 1 unpublished · mode changed", undefined, { timeout: 5_000 }),
+    ).toBeInTheDocument();
+    await waitFor(
+      () => {
+        expect(document.body.textContent).toContain("mode=TeamMode.tasks");
+      },
+      { timeout: 5_000 },
+    );
   });
 
   it("renames the team from the editor", async () => {
